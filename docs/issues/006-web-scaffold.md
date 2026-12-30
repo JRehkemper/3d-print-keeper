@@ -1,6 +1,6 @@
 # Issue 006 — Web scaffold: router, layout, static assets
 
-- **Status:** planned
+- **Status:** in-progress (2026-12-30)
 - **Phase:** 2 — Models & UI
 - **Size:** M
 - **Depends on:** 001
@@ -53,3 +53,6 @@ and minimal middleware. No model pages yet — those come in 007.
   `*render` helpers) so later issues slot in without churn.
 - The nav stub links (Search/Queue/Tags) will 404 until their issues land —
   acceptable, or hide them until implemented; pick one and note it.
+  - Decision (2026-12-30): keep them visible. The nav shows the planned
+    shape of the app, and the 404 page explains itself. Noted in
+    `internal/web/layout.templ`.

@@ -1,34 +1,81 @@
-// Package web provides the application's minimal HTTP surface: a health
-// endpoint and static asset serving.
+// Package web provides the application's HTTP surface: server-rendered
+// pages (templ), static assets, and the health endpoint.
+//
+// Conventions established here (issue 006): one file per page group, pages
+// render through the Page base layout via renderPage, and routing uses
+// net/http's Go 1.22 method+path patterns — no router framework (ADR 0006).
 package web
 
 import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"strings"
+
+	"github.com/a-h/templ"
 )
 
-// staticFS holds the static assets embedded at compile time. The all: prefix
-// includes dotfiles (such as the .gitkeep placeholder) so the directory is
-// always embeddable, even while empty.
+// staticFS holds the static assets embedded at compile time: the vendored
+// htmx.min.js and app.css (issue 006).
 //
-//go:embed all:static
+//go:embed static
 var staticFS embed.FS
 
 // healthzBody is the fixed JSON payload returned by /healthz.
 const healthzBody = `{"status":"ok"}`
 
-// Handler returns the application HTTP handler: GET /healthz reports
-// liveness, and paths under /static/ serve files from fsys, which must be
-// rooted at the static assets (use StaticFS for the embedded assets).
+// Handler returns the application HTTP handler:
+//
+//   - GET /{$} renders the index page through the base layout;
+//   - GET /healthz reports liveness (kept from issue 001);
+//   - GET /static/… serves files from fsys, which must be rooted at the
+//     static assets (use StaticFS for the embedded assets).
+//
 // Directory-traversal attempts under /static/ are rejected with 400.
+// Unknown routes get the 404 page through the layout; panics are
+// recovered, logged, and answered with the 500 page.
 func Handler(fsys fs.FS) http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", handleIndex)
 	mux.HandleFunc("GET /healthz", handleHealthz)
-	mux.Handle("/static/", rejectTraversal(http.StripPrefix("/static/", http.FileServerFS(fsys))))
-	return mux
+	mux.Handle("GET /static/", rejectTraversal(http.StripPrefix("/static/", http.FileServerFS(fsys))))
+	// Catch-all: net/http's ServeMux has no NotFoundHandler, and a bare
+	// "/" has the lowest pattern precedence, so every specific route
+	// above still wins; only unmatched routes reach handleNotFound.
+	mux.HandleFunc("/", handleNotFound)
+	// Middleware, outermost first: logging wraps recovery, which wraps the
+	// router — a panic is recovered and answered with the 500 page, and
+	// the logging middleware still records the resulting status.
+	return logRequests(recoverPanics(mux))
+}
+
+// handleIndex renders the home page through the base layout.
+func handleIndex(w http.ResponseWriter, r *http.Request) {
+	renderPage(w, r, 0, "3D Print Keeper", Index())
+}
+
+// handleNotFound answers unknown routes with the 404 page through the
+// base layout. The requested path is echoed (escaped) so the user sees
+// what was not found.
+func handleNotFound(w http.ResponseWriter, r *http.Request) {
+	renderPage(w, r, http.StatusNotFound, "Not found", NotFound(r.URL.Path))
+}
+
+// renderPage renders body through the base layout (Page) and writes it to
+// w. status, when > 0, is written before the body (the error pages); 0
+// leaves net/http's default (200). A rendering failure is logged; by the
+// time it surfaces the response may already be partially written, so
+// there is nothing better to do.
+func renderPage(w http.ResponseWriter, r *http.Request, status int, title string, body templ.Component) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if status > 0 {
+		w.WriteHeader(status)
+	}
+	if err := Page(title, body).Render(r.Context(), w); err != nil {
+		slog.Error("web: render page", "title", title, "error", err)
+	}
 }
 
 // StaticFS returns the embedded static-asset filesystem rooted at static/.

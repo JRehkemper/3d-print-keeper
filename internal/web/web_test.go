@@ -22,6 +22,97 @@ func testStaticFS() fstest.MapFS {
 	}
 }
 
+// TestIndexRendersLayout checks the acceptance criteria for GET /: it
+// renders the base layout (nav + footer) as valid HTML, 200, and references
+// the vendored assets. The markup is plain server-rendered HTML — the page
+// works without JS (GUIDELINES: Frontend conventions).
+func TestIndexRendersLayout(t *testing.T) {
+	h := web.Handler(testStaticFS())
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET / status = %d, want %d", rec.Code, http.StatusOK)
+	}
+	if got := rec.Header().Get("Content-Type"); got != "text/html; charset=utf-8" {
+		t.Errorf("Content-Type = %q, want text/html; charset=utf-8", got)
+	}
+
+	body := rec.Body.String()
+	wants := []string{
+		"<!doctype html>", // templ lowercases the doctype
+		"<title>3D Print Keeper</title>",
+		`href="/static/app.css"`,
+		`src="/static/htmx.min.js"`,
+		// nav: every section link from the layout
+		`href="/models/"`,
+		`href="/search/"`,
+		`href="/queue/"`,
+		`href="/tags/"`,
+		// footer
+		"<footer>",
+		"3D Print Keeper — a self-hosted archive of 3D-printing files.",
+	}
+	for _, want := range wants {
+		if !strings.Contains(body, want) {
+			t.Errorf("GET / body missing %q", want)
+		}
+	}
+}
+
+// TestNotFoundPage checks that unknown routes get the 404 page through the
+// base layout (nav + footer), not net/http's plain-text default. The nav
+// stub links (/search/, /queue/, /tags/) land here until their issues
+// (011, 016, 009) — the trade-off noted in layout.templ.
+func TestNotFoundPage(t *testing.T) {
+	h := web.Handler(testStaticFS())
+
+	tests := []struct {
+		name string
+		path string
+	}{
+		{"unknown route", "/nope"},
+		{"nav stub before its issue lands", "/search/"},
+		{"hostile path", "/probe%3Cscript%3E"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tt.path, nil))
+
+			if rec.Code != http.StatusNotFound {
+				t.Fatalf("GET %s status = %d, want %d", tt.path, rec.Code, http.StatusNotFound)
+			}
+			body := rec.Body.String()
+			for _, want := range []string{
+				"Page not found",      // the 404 page body
+				`<a href="/models/">`, // rendered through the layout: nav
+				"<footer>",            // … and footer
+			} {
+				if !strings.Contains(body, want) {
+					t.Errorf("GET %s body missing %q", tt.path, want)
+				}
+			}
+			if strings.Contains(body, "404 page not found") {
+				t.Errorf("GET %s served net/http's default 404, want the custom page", tt.path)
+			}
+		})
+	}
+
+	// The hostile path is echoed escaped, never as raw markup.
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/probe%3Cscript%3E", nil))
+	body := rec.Body.String()
+	if strings.Contains(body, "/probe<script>") {
+		t.Errorf("request path leaked as raw markup: %s", body)
+	}
+	if !strings.Contains(body, "&lt;script&gt;") {
+		t.Errorf("request path was not HTML-escaped: %s", body)
+	}
+}
+
 func TestHealthz(t *testing.T) {
 	h := web.Handler(testStaticFS())
 
@@ -121,14 +212,21 @@ func TestStaticPathTraversal(t *testing.T) {
 	}
 }
 
-// TestStaticFSSmoke checks the embedded production filesystem is usable.
+// TestStaticFSSmoke checks the embedded production filesystem is usable:
+// the vendored assets (issue 006) are present and non-empty.
 func TestStaticFSSmoke(t *testing.T) {
 	fsys := web.StaticFS()
 	if fsys == nil {
 		t.Fatal("StaticFS() returned nil")
 	}
-	// The embedded directory contains at least the .gitkeep placeholder.
-	if _, err := fs.Stat(fsys, ".gitkeep"); err != nil {
-		t.Errorf("embedded static assets incomplete: %v", err)
+	for _, name := range []string{"htmx.min.js", "app.css"} {
+		info, err := fs.Stat(fsys, name)
+		if err != nil {
+			t.Errorf("embedded static asset %s missing: %v", name, err)
+			continue
+		}
+		if info.Size() == 0 {
+			t.Errorf("embedded static asset %s is empty", name)
+		}
 	}
 }
