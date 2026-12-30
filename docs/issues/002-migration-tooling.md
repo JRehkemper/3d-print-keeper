@@ -1,6 +1,8 @@
 # Issue 002 — Migration tooling
 
-- **Status:** in-progress (2026-12-30)
+- **Status:** done (2026-12-30 — merged as PR #26: embedded golang-migrate,
+  serve-startup migration, manual up/down/status; GitHub issue #4 closed by
+  the merge)
 - **Phase:** 1 — Foundation
 - **Size:** S
 - **Depends on:** 001
