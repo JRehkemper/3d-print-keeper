@@ -34,24 +34,45 @@ const healthzBody = `{"status":"ok"}`
 //     static assets (use StaticFS for the embedded assets).
 //
 // Directory-traversal attempts under /static/ are rejected with 400.
+// Unknown routes get the 404 page through the layout; panics are
+// recovered, logged, and answered with the 500 page.
 func Handler(fsys fs.FS) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", handleIndex)
 	mux.HandleFunc("GET /healthz", handleHealthz)
 	mux.Handle("GET /static/", rejectTraversal(http.StripPrefix("/static/", http.FileServerFS(fsys))))
-	return mux
+	// Catch-all: net/http's ServeMux has no NotFoundHandler, and a bare
+	// "/" has the lowest pattern precedence, so every specific route
+	// above still wins; only unmatched routes reach handleNotFound.
+	mux.HandleFunc("/", handleNotFound)
+	// Middleware, outermost first: logging wraps recovery, which wraps the
+	// router — a panic is recovered and answered with the 500 page, and
+	// the logging middleware still records the resulting status.
+	return logRequests(recoverPanics(mux))
 }
 
 // handleIndex renders the home page through the base layout.
 func handleIndex(w http.ResponseWriter, r *http.Request) {
-	renderPage(w, r, "3D Print Keeper", Index())
+	renderPage(w, r, 0, "3D Print Keeper", Index())
+}
+
+// handleNotFound answers unknown routes with the 404 page through the
+// base layout. The requested path is echoed (escaped) so the user sees
+// what was not found.
+func handleNotFound(w http.ResponseWriter, r *http.Request) {
+	renderPage(w, r, http.StatusNotFound, "Not found", NotFound(r.URL.Path))
 }
 
 // renderPage renders body through the base layout (Page) and writes it to
-// w. A rendering failure is logged; by the time it surfaces the response
-// may already be partially written, so there is nothing better to do.
-func renderPage(w http.ResponseWriter, r *http.Request, title string, body templ.Component) {
+// w. status, when > 0, is written before the body (the error pages); 0
+// leaves net/http's default (200). A rendering failure is logged; by the
+// time it surfaces the response may already be partially written, so
+// there is nothing better to do.
+func renderPage(w http.ResponseWriter, r *http.Request, status int, title string, body templ.Component) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if status > 0 {
+		w.WriteHeader(status)
+	}
 	if err := Page(title, body).Render(r.Context(), w); err != nil {
 		slog.Error("web: render page", "title", title, "error", err)
 	}

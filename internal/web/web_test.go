@@ -61,6 +61,58 @@ func TestIndexRendersLayout(t *testing.T) {
 	}
 }
 
+// TestNotFoundPage checks that unknown routes get the 404 page through the
+// base layout (nav + footer), not net/http's plain-text default. The nav
+// stub links (/search/, /queue/, /tags/) land here until their issues
+// (011, 016, 009) — the trade-off noted in layout.templ.
+func TestNotFoundPage(t *testing.T) {
+	h := web.Handler(testStaticFS())
+
+	tests := []struct {
+		name string
+		path string
+	}{
+		{"unknown route", "/nope"},
+		{"nav stub before its issue lands", "/search/"},
+		{"hostile path", "/probe%3Cscript%3E"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tt.path, nil))
+
+			if rec.Code != http.StatusNotFound {
+				t.Fatalf("GET %s status = %d, want %d", tt.path, rec.Code, http.StatusNotFound)
+			}
+			body := rec.Body.String()
+			for _, want := range []string{
+				"Page not found",      // the 404 page body
+				`<a href="/models/">`, // rendered through the layout: nav
+				"<footer>",            // … and footer
+			} {
+				if !strings.Contains(body, want) {
+					t.Errorf("GET %s body missing %q", tt.path, want)
+				}
+			}
+			if strings.Contains(body, "404 page not found") {
+				t.Errorf("GET %s served net/http's default 404, want the custom page", tt.path)
+			}
+		})
+	}
+
+	// The hostile path is echoed escaped, never as raw markup.
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/probe%3Cscript%3E", nil))
+	body := rec.Body.String()
+	if strings.Contains(body, "/probe<script>") {
+		t.Errorf("request path leaked as raw markup: %s", body)
+	}
+	if !strings.Contains(body, "&lt;script&gt;") {
+		t.Errorf("request path was not HTML-escaped: %s", body)
+	}
+}
+
 func TestHealthz(t *testing.T) {
 	h := web.Handler(testStaticFS())
 

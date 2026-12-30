@@ -1,0 +1,26 @@
+package web
+
+// NotFound is the body of the 404 page. path is the requested URL path,
+// echoed so the user sees what was not found; templ escapes it, so a
+// hostile path cannot inject markup.
+templ NotFound(path string) {
+	<h2>Page not found</h2>
+	<p>
+		Nothing is stored at <code>{ path }</code>.
+	</p>
+	<p>
+		The Models, Search, Queue, and Tags pages arrive with upcoming
+		issues; until then their links lead here.
+	</p>
+}
+
+// InternalError is the body of the 500 page: the server failed to handle
+// the request. Details stay in the server log — nothing leaks to the
+// client.
+templ InternalError() {
+	<h2>Server error</h2>
+	<p>
+		Something went wrong while handling your request. It has been
+		logged; please try again.
+	</p>
+}
