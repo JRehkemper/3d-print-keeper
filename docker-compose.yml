@@ -32,8 +32,10 @@ services:
       POSTGRES_USER: keeper
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-keeper}
       POSTGRES_DB: keeper
+    # postgres:18 stores data in a versioned directory (PGDATA=/var/lib/postgresql/18/docker);
+    # mount the parent, not the old-style /var/lib/postgresql/data.
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U keeper -d keeper"]
       interval: 10s
