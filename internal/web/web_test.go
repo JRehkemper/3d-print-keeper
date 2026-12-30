@@ -1,0 +1,134 @@
+package web_test
+
+import (
+	"io"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/jrehkemper/3d-print-keeper/internal/web"
+)
+
+// testStaticFS returns a small in-memory static asset filesystem for tests.
+func testStaticFS() fstest.MapFS {
+	return fstest.MapFS{
+		"hello.txt":         &fstest.MapFile{Data: []byte("hello world")},
+		"nested/dir.txt":    &fstest.MapFile{Data: []byte("nested content")},
+		"secret.txt":        &fstest.MapFile{Data: []byte("top secret")},
+		".hidden/thing.txt": &fstest.MapFile{Data: []byte("hidden")},
+	}
+}
+
+func TestHealthz(t *testing.T) {
+	h := web.Handler(testStaticFS())
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Errorf("GET /healthz status = %d, want %d", rec.Code, http.StatusOK)
+	}
+	if got := rec.Header().Get("Content-Type"); got != "application/json" {
+		t.Errorf("Content-Type = %q, want application/json", got)
+	}
+	if got := rec.Body.String(); got != `{"status":"ok"}` {
+		t.Errorf("body = %q, want %q", got, `{"status":"ok"}`)
+	}
+}
+
+func TestStaticServing(t *testing.T) {
+	h := web.Handler(testStaticFS())
+
+	tests := []struct {
+		path string
+		want string
+	}{
+		{"/static/hello.txt", "hello world"},
+		{"/static/nested/dir.txt", "nested content"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tt.path, nil))
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET %s status = %d, want %d", tt.path, rec.Code, http.StatusOK)
+			}
+			body, err := io.ReadAll(rec.Body)
+			if err != nil {
+				t.Fatalf("read body: %v", err)
+			}
+			if string(body) != tt.want {
+				t.Errorf("GET %s body = %q, want %q", tt.path, body, tt.want)
+			}
+		})
+	}
+}
+
+func TestStaticMissing(t *testing.T) {
+	h := web.Handler(testStaticFS())
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/nope.txt", nil))
+
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("GET /static/nope.txt status = %d, want %d", rec.Code, http.StatusNotFound)
+	}
+}
+
+// TestStaticPathTraversal ensures path-traversal attempts against the static
+// handler are rejected and never leak file contents.
+func TestStaticPathTraversal(t *testing.T) {
+	tests := []struct {
+		name string
+		path string
+	}{
+		{"dot-dot", "/static/../secret.txt"},
+		{"encoded slash dot-dot", "/static/..%2fsecret.txt"},
+		{"dot-dot repeated", "/static/../../secret.txt"},
+		{"encoded dot-dot", "/static/%2e%2e/secret.txt"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := web.Handler(testStaticFS())
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tt.path, nil))
+
+			// ServeMux may clean the path and redirect; follow at most one
+			// hop and require the final response to be an error status.
+			final := rec.Result()
+			if final.StatusCode == http.StatusMovedPermanently || final.StatusCode == http.StatusFound {
+				loc := final.Header.Get("Location")
+				if loc == "" {
+					t.Fatalf("redirect without Location for %s", tt.path)
+				}
+				rec2 := httptest.NewRecorder()
+				h.ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, loc, nil))
+				final = rec2.Result()
+			}
+			if final.StatusCode == http.StatusOK {
+				t.Errorf("GET %s returned 200, traversal must be rejected", tt.path)
+			}
+			if strings.Contains(rec.Body.String(), "top secret") {
+				t.Errorf("GET %s leaked file contents", tt.path)
+			}
+		})
+	}
+}
+
+// TestStaticFSSmoke checks the embedded production filesystem is usable.
+func TestStaticFSSmoke(t *testing.T) {
+	fsys := web.StaticFS()
+	if fsys == nil {
+		t.Fatal("StaticFS() returned nil")
+	}
+	// The embedded directory contains at least the .gitkeep placeholder.
+	if _, err := fs.Stat(fsys, ".gitkeep"); err != nil {
+		t.Errorf("embedded static assets incomplete: %v", err)
+	}
+}
