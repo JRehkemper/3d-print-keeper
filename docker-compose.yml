@@ -32,6 +32,10 @@ services:
       POSTGRES_USER: keeper
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-keeper}
       POSTGRES_DB: keeper
+    # Publish the port on localhost only, so `make test-integration` and a
+    # local psql can reach the dev database (issue 002).
+    ports:
+      - "127.0.0.1:5432:5432"
     # postgres:18 stores data in a versioned directory (PGDATA=/var/lib/postgresql/18/docker);
     # mount the parent, not the old-style /var/lib/postgresql/data.
     volumes:
