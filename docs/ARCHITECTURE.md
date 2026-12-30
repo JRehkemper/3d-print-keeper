@@ -47,7 +47,7 @@ internal/
   format/                file format registry & detection
   ingest/                pipeline: hash → store → rows → (gcode extract)
   gcode/                 G-code header comment parser
-  db/                    queries, transaction helpers, test helpers
+  db/                    pgx pool, schema migrations, query helpers
   web/                   handlers, templates (templ), static assets
 migrations/              numbered SQL migrations (append-only)
 docs/                    ARCHITECTURE.md, GUIDELINES.md, adr/, issues/
