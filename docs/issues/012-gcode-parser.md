@@ -36,13 +36,13 @@ Pure package — no DB, no HTTP. Golden-file tested against real samples.
 
 ## Acceptance criteria
 
-- [ ] Each dialect sample yields the expected fields (golden test).
-- [ ] Comment-free file ⇒ all fields zero/empty, no error.
-- [ ] Truncated file (partial header) ⇒ best-effort fields, no error.
-- [ ] Streaming: reads at most the configured head; never buffers the whole
+- [x] Each dialect sample yields the expected fields (golden test).
+- [x] Comment-free file ⇒ all fields zero/empty, no error.
+- [x] Truncated file (partial header) ⇒ best-effort fields, no error.
+- [x] Streaming: reads at most the configured head; never buffers the whole
       file.
-- [ ] Field names/units documented in the package doc.
-- [ ] Exported identifiers have doc comments.
+- [x] Field names/units documented in the package doc.
+- [x] Exported identifiers have doc comments.
 
 ## Tests
 
@@ -54,6 +54,15 @@ Pure package — no DB, no HTTP. Golden-file tested against real samples.
 
 - Samples must be anonymized (GUIDELINES: Testing) — strip machine serials,
   user names, paths.
+  - Done: samples are hand-built from real slicer output formats; no
+    serials, names, or paths.
 - Document which slicer versions emit which comments; coverage varies (ADR
   0005 — manual override is the fallback).
+  - Done: `internal/gcode/parse.go` lists the recognized comment formats
+    per dialect (PrusaSlicer/OrcaSlicer, Cura's Marlin/RepRap flavours,
+    the UltiGCode nozzle key, the volumetric flavour's mm3 volumes that
+    are deliberately not parsed as length).
 - This package is the seam issue 013 drops into the ingest pipeline.
+  - The `Profile` zero value means "the slicer did not expose this
+    field" (NULL at write time); provenance is the writer's concern
+    (ADR 0005: extraction never overwrites a `manual` row).
