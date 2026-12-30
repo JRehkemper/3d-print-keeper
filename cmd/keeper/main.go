@@ -1,6 +1,7 @@
 // Command keeper is the 3D Print Keeper application: an HTTP server that
-// archives 3D-printing files. The migrate, import, and backup subcommands
-// are stubs until their issues land (002, 005, 018).
+// archives 3D-printing files. Migrations run automatically on serve startup
+// (ADR 0008) and manually via the migrate subcommand; the import and backup
+// subcommands are stubs until their issues land (005, 018).
 package main
 
 import (
@@ -11,10 +12,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
 	"github.com/jrehkemper/3d-print-keeper/internal/config"
+	"github.com/jrehkemper/3d-print-keeper/internal/db"
 	"github.com/jrehkemper/3d-print-keeper/internal/web"
 )
 
@@ -37,21 +40,115 @@ func run(ctx context.Context, args []string) error {
 	switch args[0] {
 	case "serve":
 		return serve(ctx)
-	case "migrate", "import", "backup":
+	case "migrate":
+		return migrate(ctx, args[1:])
+	case "import", "backup":
 		return fmt.Errorf("keeper %s: not implemented yet", args[0])
 	default:
 		return fmt.Errorf("keeper: unknown subcommand %q", args[0])
 	}
 }
 
-// serve loads the configuration, starts the HTTP server, and shuts it down
-// gracefully when ctx is cancelled (SIGINT/SIGTERM): it stops accepting
-// connections and lets in-flight requests finish within a bounded window.
+// migrate implements "keeper migrate up|down N|status", the manual
+// migration tooling of ADR 0008. It reads DATABASE_URL from the
+// environment: "up" applies all pending migrations, "down N" reverts the
+// last N (default 1), and "status" reports the current schema version.
+// Arguments are validated before the environment is consulted, so
+// obvious misuse is reported without requiring a configured database.
+func migrate(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		return errors.New("keeper migrate: missing direction (try: keeper migrate up|down N|status)")
+	}
+
+	switch args[0] {
+	case "up":
+		if len(args) > 1 {
+			return fmt.Errorf("keeper migrate up: unexpected argument %q (takes no arguments)", args[1])
+		}
+		url, err := migrateURL()
+		if err != nil {
+			return err
+		}
+		version, err := db.MigrateUp(ctx, url)
+		if err != nil {
+			return fmt.Errorf("keeper migrate up: %w", err)
+		}
+		fmt.Printf("migrations up to date at version %d\n", version)
+		return nil
+	case "down":
+		if len(args) > 2 {
+			return fmt.Errorf("keeper migrate down: unexpected argument %q (usage: keeper migrate down [N])", args[2])
+		}
+		steps := 1
+		if len(args) == 2 {
+			n, err := strconv.Atoi(args[1])
+			if err != nil {
+				return fmt.Errorf("keeper migrate down: invalid step count %q: %w", args[1], err)
+			}
+			if n <= 0 {
+				return fmt.Errorf("keeper migrate down: step count must be positive, got %d", n)
+			}
+			steps = n
+		}
+		url, err := migrateURL()
+		if err != nil {
+			return err
+		}
+		version, err := db.MigrateDown(ctx, url, steps)
+		if err != nil {
+			return fmt.Errorf("keeper migrate down: %w", err)
+		}
+		fmt.Printf("reverted to version %d\n", version)
+		return nil
+	case "status":
+		if len(args) > 1 {
+			return fmt.Errorf("keeper migrate status: unexpected argument %q (takes no arguments)", args[1])
+		}
+		url, err := migrateURL()
+		if err != nil {
+			return err
+		}
+		version, dirty, err := db.Version(ctx, url)
+		if err != nil {
+			return fmt.Errorf("keeper migrate status: %w", err)
+		}
+		fmt.Printf("current schema version: %d\n", version)
+		if dirty {
+			return fmt.Errorf("keeper migrate status: version %d is dirty: the last migration failed and must be fixed or forced before migrating again", version)
+		}
+		return nil
+	default:
+		return fmt.Errorf("keeper migrate: unknown direction %q (try: keeper migrate up|down N|status)", args[0])
+	}
+}
+
+// migrateURL returns the DATABASE_URL for the migrate subcommands, with a
+// clear error when it is unset.
+func migrateURL() (string, error) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		return "", errors.New("keeper migrate: DATABASE_URL is required")
+	}
+	return url, nil
+}
+
+// serve loads the configuration, migrates the database (ADR 0008: every
+// startup brings the schema up to date; a failed migration aborts startup
+// rather than serving against a half-migrated database), starts the HTTP
+// server, and shuts it down gracefully when ctx is cancelled
+// (SIGINT/SIGTERM): it stops accepting connections and lets in-flight
+// requests finish within a bounded window.
 func serve(ctx context.Context) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("keeper serve: %w", err)
 	}
+
+	version, err := db.MigrateUp(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return fmt.Errorf("keeper serve: migrate: %w", err)
+	}
+	slog.Info("keeper serve: schema migrations up to date", "version", version)
 
 	srv := &http.Server{
 		Addr:    cfg.ListenAddr,

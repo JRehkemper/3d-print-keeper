@@ -31,10 +31,12 @@ skeleton) is the first code. Work proceeds issue by issue — see
 
 ## Development
 
-- `make check` — templ generate, fmt-check, vet, lint, unit tests, build.
-  The gate for every change (needs `golangci-lint` on your `PATH`).
-- `make test-integration` — integration tests against a real Postgres (a stub
-  until issue 002 wires them up).
+- `make check` — templ generate, fmt-check, vet, lint, unit tests, build. The
+  gate for every change (needs `golangci-lint` on your `PATH`).
+- `make test-integration` — integration tests against a real Postgres
+  (`docker compose up -d db` locally or `DATABASE_URL`); they create a
+  scratch database per run and skip with a clear message when no server is
+  reachable.
 - `docker compose up` — app + Postgres 18 dev stack; the web scaffold
   (issue 006: layout, nav, error pages) renders at `http://localhost:8080/`,
   health endpoint at `http://localhost:8080/healthz`.

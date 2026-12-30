@@ -40,4 +40,5 @@ build:
 check: generate fmt-check vet lint test build
 
 test-integration:
-	@echo "integration tests are not wired yet — they land with issue 002"
+	@echo "integration tests: go test -tags=integration (DATABASE_URL, default: local compose Postgres)"
+	@$(GO) test -tags=integration -count=1 -v ./...

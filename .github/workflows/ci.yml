@@ -69,6 +69,8 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Integration tests
-        # Real integration tests land with issue 002; for now this mirrors
-        # `make test-integration`, which skips with a clear message.
+        # The migration tests (issue 002) create and drop a scratch
+        # database per run against the service container above.
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
         run: make test-integration
