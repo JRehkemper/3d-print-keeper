@@ -1,6 +1,6 @@
 # Issue 006 — Web scaffold: router, layout, static assets
 
-- **Status:** planned
+- **Status:** in-progress (2026-12-30)
 - **Phase:** 2 — Models & UI
 - **Size:** M
 - **Depends on:** 001

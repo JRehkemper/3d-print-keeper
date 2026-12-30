@@ -25,7 +25,7 @@ Status values: `planned`, `in-progress`, `done`.
 | 003 | Core schema: blob, formats, models, versions, files | 1 — Foundation | M | planned | 002 |
 | 004 | Blob store package | 1 — Foundation | S | planned | 001 |
 | 005 | Ingest service & CLI import | 1 — Foundation | M | planned | 003, 004 |
-| 006 | Web scaffold: router, layout, static assets | 2 — Models & UI | M | planned | 001 |
+| 006 | Web scaffold: router, layout, static assets | 2 — Models & UI | M | in-progress | 001 |
 | 007 | Model list, detail & file download | 2 — Models & UI | M | planned | 003, 006 |
 | 008 | Upload & versioning UI | 2 — Models & UI | M | planned | 005, 007 |
 | 009 | Tags | 2 — Models & UI | S | planned | 007 |
