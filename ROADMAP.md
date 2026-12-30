@@ -20,7 +20,7 @@ Status values: `planned`, `in-progress`, `done`.
 
 | # | Title | Phase | Size | Status | Depends on |
 |---|---|---|---|---|---|
-| 001 | Project skeleton & dev environment | 1 — Foundation | M | planned | — |
+| 001 | Project skeleton & dev environment | 1 — Foundation | M | in-progress | — |
 | 002 | Migration tooling | 1 — Foundation | S | planned | 001 |
 | 003 | Core schema: blob, formats, models, versions, files | 1 — Foundation | M | planned | 002 |
 | 004 | Blob store package | 1 — Foundation | S | planned | 001 |

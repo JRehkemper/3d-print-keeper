@@ -8,9 +8,9 @@ Thingiverse and Printables.
 
 ## Status
 
-**Planning phase.** No application code yet. The project is documented and
-split into small issues so it can be developed incrementally, including with
-AI agents (see `docs/GUIDELINES.md`).
+**Foundation.** Planning is complete (see `ROADMAP.md`); issue 001 (project
+skeleton) is the first code. Work proceeds issue by issue — see
+`docs/GUIDELINES.md` for the contract each change follows.
 
 ## Planned stack
 
@@ -31,5 +31,11 @@ AI agents (see `docs/GUIDELINES.md`).
 
 ## Development
 
-Not set up yet. Issue `001` introduces the `Makefile`; the definition of done
-for every change is `make check` passing, per `docs/GUIDELINES.md`.
+- `make check` — fmt-check, vet, lint, unit tests, build. The gate for every
+  change (needs `golangci-lint` on your `PATH`).
+- `make test-integration` — integration tests against a real Postgres (a stub
+  until issue 002 wires them up).
+- `docker compose up` — app + Postgres 18 dev stack; health endpoint at
+  `http://localhost:8080/healthz`.
+- Config is env-only: `DATABASE_URL`, `LISTEN_ADDR`, `DATA_DIR`,
+  `UPLOAD_MAX_BYTES`, `BACKUP_DIR` — see `internal/config`.

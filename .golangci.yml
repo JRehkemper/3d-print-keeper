@@ -1,0 +1,6 @@
+# golangci-lint configuration (ADR 0007).
+#
+# The default linter set (errcheck, govet, ineffassign, staticcheck, unused)
+# is the baseline. Rules are added deliberately and never disabled ad-hoc to
+# get a pass — see docs/GUIDELINES.md ("CI & linting").
+version: "2"

@@ -1,6 +1,6 @@
 # Issue 001 — Project skeleton & dev environment
 
-- **Status:** planned
+- **Status:** in-progress
 - **Phase:** 1 — Foundation
 - **Size:** M
 - **Depends on:** —

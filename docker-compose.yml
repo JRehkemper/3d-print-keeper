@@ -1,0 +1,49 @@
+# Local dev stack (ADR 0001): app + Postgres 18.
+#   docker compose up
+# Both services declare healthchecks; the app waits for the DB to be healthy.
+
+services:
+  app:
+    build: .
+    environment:
+      DATABASE_URL: postgres://keeper:${POSTGRES_PASSWORD:-keeper}@db:5432/keeper?sslmode=disable
+      LISTEN_ADDR: :8080
+      DATA_DIR: /data
+      UPLOAD_MAX_BYTES: 536870912
+      BACKUP_DIR: /backups
+    volumes:
+      - blobs:/data/blobs
+      - backups:/backups
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: keeper
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-keeper}
+      POSTGRES_DB: keeper
+    # postgres:18 stores data in a versioned directory (PGDATA=/var/lib/postgresql/18/docker);
+    # mount the parent, not the old-style /var/lib/postgresql/data.
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keeper -d keeper"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  blobs:
+  backups:
+  pgdata:
