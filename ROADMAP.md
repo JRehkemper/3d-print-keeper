@@ -53,5 +53,8 @@ Status values: `planned`, `in-progress`, `done`.
 - If an issue turns out to be wrong or too big: stop, fix or split the issue
   file first — never silently widen scope (see `docs/GUIDELINES.md`).
 - Issue tracking stays in this repo (`docs/issues/` + `ROADMAP.md`) as the
-  source of truth; issues are mirrored to GitHub as #2–#23 (offset +2, since
-  PRs share the numbering sequence). If they disagree, the repo file wins.
+  source of truth; issues are mirrored to GitHub: issue 001 → #2, issue NNN ≥
+  002 → #NNN+2 (PRs share the numbering sequence, so #3 was consumed by PR
+  #3). If they disagree, the repo file wins. On GitHub, every issue carries
+  its milestone (M1–M6, mirroring the milestone table above) and
+  "blocked by" links mirroring the "Depends on" column.
