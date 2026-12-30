@@ -20,7 +20,7 @@ Status values: `planned`, `in-progress`, `done`.
 
 | # | Title | Phase | Size | Status | Depends on |
 |---|---|---|---|---|---|
-| 001 | Project skeleton & dev environment | 1 — Foundation | M | in-progress | — |
+| 001 | Project skeleton & dev environment | 1 — Foundation | M | done | — |
 | 002 | Migration tooling | 1 — Foundation | S | planned | 001 |
 | 003 | Core schema: blob, formats, models, versions, files | 1 — Foundation | M | planned | 002 |
 | 004 | Blob store package | 1 — Foundation | S | planned | 001 |
@@ -52,5 +52,6 @@ Status values: `planned`, `in-progress`, `done`.
 - Update the issue file header (`Status:`) and this table when work starts/finishes.
 - If an issue turns out to be wrong or too big: stop, fix or split the issue
   file first — never silently widen scope (see `docs/GUIDELINES.md`).
-- Issue tracking stays in this repo (`docs/issues/` + `ROADMAP.md`); no
-  GitHub issue mirror for now — revisit if collaborators are added.
+- Issue tracking stays in this repo (`docs/issues/` + `ROADMAP.md`) as the
+  source of truth; issues are mirrored to GitHub as #2–#23 (offset +2, since
+  PRs share the numbering sequence). If they disagree, the repo file wins.

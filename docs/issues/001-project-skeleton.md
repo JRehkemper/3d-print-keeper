@@ -1,6 +1,7 @@
 # Issue 001 — Project skeleton & dev environment
 
-- **Status:** in-progress
+- **Status:** done (2026-12-30 — merged as PR #3: config, web, CLI, tooling,
+  Docker/compose stack; GitHub issue #2 closed)
 - **Phase:** 1 — Foundation
 - **Size:** M
 - **Depends on:** —
