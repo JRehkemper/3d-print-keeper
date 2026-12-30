@@ -1,6 +1,6 @@
 # Issue 004 — Blob store package
 
-- **Status:** planned
+- **Status:** in-progress (2026-12-30)
 - **Phase:** 1 — Foundation
 - **Size:** S
 - **Depends on:** 001
