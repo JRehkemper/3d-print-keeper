@@ -1,6 +1,7 @@
 # Issue 004 — Blob store package
 
-- **Status:** in-progress (2026-12-30)
+- **Status:** done (2026-12-30 — merged as PR #27: internal/storage
+  content-addressed blob store; GitHub issue #6 closed by the merge)
 - **Phase:** 1 — Foundation
 - **Size:** S
 - **Depends on:** 001
