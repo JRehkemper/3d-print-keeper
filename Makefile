@@ -3,7 +3,16 @@
 
 GO ?= go
 
-.PHONY: fmt fmt-check vet lint test build check test-integration
+# The templ CLI via the go.mod `tool` directive — version-pinned to the
+# module graph, no separate install needed (`go tool templ generate`).
+TEMPL := $(GO) tool templ
+
+.PHONY: fmt fmt-check generate vet lint test build check test-integration
+
+# generate turns .templ sources into _templ.go Go files (committed, so a
+# plain `go build` works without this step; CI mirrors make check).
+generate:
+	$(TEMPL) generate
 
 fmt:
 	$(GO) fmt ./...
@@ -26,7 +35,9 @@ test:
 build:
 	$(GO) build ./...
 
-check: fmt-check vet lint test build
+# generate first: vet/lint/test/build compile the generated _templ.go files,
+# and fmt-check must see them gofmt-clean.
+check: generate fmt-check vet lint test build
 
 test-integration:
 	@echo "integration tests: go test -tags=integration (DATABASE_URL, default: local compose Postgres)"

@@ -1,0 +1,17 @@
+package web
+
+// Index is the home page (GET /): a short introduction to the archive.
+// Model pages arrive with issue 007; until then the nav sections lead to
+// the 404 page.
+templ Index() {
+	<h2>Welcome</h2>
+	<p>
+		3D Print Keeper archives everything related to 3D printing — STL,
+		G-code, slicer projects — versioned per model, searchable, with
+		G-code metadata (printer, filament, print time).
+	</p>
+	<p>
+		The nav sections (Models, Search, Queue, Tags) fill in over the
+		next issues; until then their links lead to the 404 page.
+	</p>
+}
