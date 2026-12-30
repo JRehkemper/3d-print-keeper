@@ -121,14 +121,21 @@ func TestStaticPathTraversal(t *testing.T) {
 	}
 }
 
-// TestStaticFSSmoke checks the embedded production filesystem is usable.
+// TestStaticFSSmoke checks the embedded production filesystem is usable:
+// the vendored assets (issue 006) are present and non-empty.
 func TestStaticFSSmoke(t *testing.T) {
 	fsys := web.StaticFS()
 	if fsys == nil {
 		t.Fatal("StaticFS() returned nil")
 	}
-	// The embedded directory contains at least the .gitkeep placeholder.
-	if _, err := fs.Stat(fsys, ".gitkeep"); err != nil {
-		t.Errorf("embedded static assets incomplete: %v", err)
+	for _, name := range []string{"htmx.min.js", "app.css"} {
+		info, err := fs.Stat(fsys, name)
+		if err != nil {
+			t.Errorf("embedded static asset %s missing: %v", name, err)
+			continue
+		}
+		if info.Size() == 0 {
+			t.Errorf("embedded static asset %s is empty", name)
+		}
 	}
 }

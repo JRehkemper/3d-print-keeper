@@ -10,11 +10,10 @@ import (
 	"strings"
 )
 
-// staticFS holds the static assets embedded at compile time. The all: prefix
-// includes dotfiles (such as the .gitkeep placeholder) so the directory is
-// always embeddable, even while empty.
+// staticFS holds the static assets embedded at compile time: the vendored
+// htmx.min.js and app.css (issue 006).
 //
-//go:embed all:static
+//go:embed static
 var staticFS embed.FS
 
 // healthzBody is the fixed JSON payload returned by /healthz.
