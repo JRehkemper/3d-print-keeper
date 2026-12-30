@@ -22,6 +22,45 @@ func testStaticFS() fstest.MapFS {
 	}
 }
 
+// TestIndexRendersLayout checks the acceptance criteria for GET /: it
+// renders the base layout (nav + footer) as valid HTML, 200, and references
+// the vendored assets. The markup is plain server-rendered HTML — the page
+// works without JS (GUIDELINES: Frontend conventions).
+func TestIndexRendersLayout(t *testing.T) {
+	h := web.Handler(testStaticFS())
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET / status = %d, want %d", rec.Code, http.StatusOK)
+	}
+	if got := rec.Header().Get("Content-Type"); got != "text/html; charset=utf-8" {
+		t.Errorf("Content-Type = %q, want text/html; charset=utf-8", got)
+	}
+
+	body := rec.Body.String()
+	wants := []string{
+		"<!doctype html>", // templ lowercases the doctype
+		"<title>3D Print Keeper</title>",
+		`href="/static/app.css"`,
+		`src="/static/htmx.min.js"`,
+		// nav: every section link from the layout
+		`href="/models/"`,
+		`href="/search/"`,
+		`href="/queue/"`,
+		`href="/tags/"`,
+		// footer
+		"<footer>",
+		"3D Print Keeper — a self-hosted archive of 3D-printing files.",
+	}
+	for _, want := range wants {
+		if !strings.Contains(body, want) {
+			t.Errorf("GET / body missing %q", want)
+		}
+	}
+}
+
 func TestHealthz(t *testing.T) {
 	h := web.Handler(testStaticFS())
 
