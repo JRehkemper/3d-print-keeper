@@ -31,7 +31,7 @@ Status values: `planned`, `in-progress`, `done`.
 | 009 | Tags | 2 — Models & UI | S | planned | 007 |
 | 010 | People | 2 — Models & UI | S | planned | 006 |
 | 011 | Full-text search | 3 — Search & G-code | M | planned | 009 |
-| 012 | G-code header parser package | 3 — Search & G-code | M | planned | 001 |
+| 012 | G-code header parser package | 3 — Search & G-code | M | in-progress | 001 |
 | 013 | Wire G-code extraction into ingest | 3 — Search & G-code | S | planned | 005, 012 |
 | 014 | Manual metadata override & search filters | 3 — Search & G-code | M | planned | 011, 013 |
 | 015 | Print request schema & lifecycle | 4 — Queue | S | planned | 003, 010 |
