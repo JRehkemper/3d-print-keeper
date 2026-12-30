@@ -10,13 +10,16 @@ package db_test
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
+	"github.com/jrehkemper/3d-print-keeper/migrations"
 )
 
 // defaultIntegrationURL matches the local compose stack (docker-compose.yml).
@@ -79,12 +82,39 @@ func createTestDatabase(ctx context.Context, t *testing.T, rawURL string) string
 	return testURL.String()
 }
 
+// migrationCount returns the number of migrations in the embedded source
+// (one *.up.sql per version) — the version a fully migrated database
+// reports. Deriving it here keeps the migration tests correct as
+// migrations are appended (issue 002, then 003, …).
+func migrationCount(t *testing.T) int {
+	t.Helper()
+
+	entries, err := fs.ReadDir(migrations.FS, ".")
+	if err != nil {
+		t.Fatalf("integration: read embedded migrations: %v", err)
+	}
+
+	n := 0
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".up.sql") {
+			n++
+		}
+	}
+	if n == 0 {
+		t.Fatal("integration: no migrations in the embedded source")
+	}
+	return n
+}
+
 // TestMigrationLifecycle exercises the full migration cycle against a
 // clean database: the version of a fresh database, up, idempotent up,
-// down, and up again (issue 002, ADR 0008).
+// down, and up again (issue 002, ADR 0008). The versions are derived
+// from the embedded migrations, so the test stays correct as migrations
+// are appended.
 func TestMigrationLifecycle(t *testing.T) {
 	ctx := t.Context()
 	url := createTestDatabase(ctx, t, integrationURL())
+	wantVersion := migrationCount(t)
 
 	// tableExists reports whether the baseline table exists in the
 	// database under test.
@@ -119,13 +149,13 @@ func TestMigrationLifecycle(t *testing.T) {
 		}
 	})
 
-	t.Run("up applies the baseline", func(t *testing.T) {
+	t.Run("up applies all migrations", func(t *testing.T) {
 		version, err := db.MigrateUp(ctx, url)
 		if err != nil {
 			t.Fatalf("MigrateUp: %v", err)
 		}
-		if version != 1 {
-			t.Errorf("MigrateUp version = %d, want 1", version)
+		if version != uint(wantVersion) {
+			t.Errorf("MigrateUp version = %d, want %d", version, wantVersion)
 		}
 		if !tableExists() {
 			t.Error("baseline table missing after MigrateUp")
@@ -137,13 +167,13 @@ func TestMigrationLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatalf("second MigrateUp: %v", err)
 		}
-		if version != 1 {
-			t.Errorf("second MigrateUp version = %d, want 1", version)
+		if version != uint(wantVersion) {
+			t.Errorf("second MigrateUp version = %d, want %d", version, wantVersion)
 		}
 	})
 
-	t.Run("down reverts the baseline", func(t *testing.T) {
-		version, err := db.MigrateDown(ctx, url, 1)
+	t.Run("down reverts all migrations", func(t *testing.T) {
+		version, err := db.MigrateDown(ctx, url, wantVersion)
 		if err != nil {
 			t.Fatalf("MigrateDown: %v", err)
 		}
@@ -155,13 +185,13 @@ func TestMigrationLifecycle(t *testing.T) {
 		}
 	})
 
-	t.Run("up after down re-applies the baseline", func(t *testing.T) {
+	t.Run("up after down re-applies all migrations", func(t *testing.T) {
 		version, err := db.MigrateUp(ctx, url)
 		if err != nil {
 			t.Fatalf("MigrateUp after down: %v", err)
 		}
-		if version != 1 {
-			t.Errorf("version = %d, want 1", version)
+		if version != uint(wantVersion) {
+			t.Errorf("version = %d, want %d", version, wantVersion)
 		}
 		if !tableExists() {
 			t.Error("baseline table missing after re-applying")
