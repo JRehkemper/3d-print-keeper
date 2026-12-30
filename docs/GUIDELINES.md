@@ -40,6 +40,22 @@ it, don't silently pick one.
 
 Issues should stay small: aim for ≤ ~400 diff lines including tests.
 
+## Attribution & sign-off
+
+The agent and the owner share one GitHub account, so every commit and every
+PR must make the author explicit — agent work is signed off by **qwen4**,
+owner work by the owner's own identity:
+
+- Every commit the agent makes is authored **and** signed off as
+  `qwen4 <qwen4@jrehkemper.de>` — never under the owner's git identity.
+  In practice: `git -c user.name=qwen4 -c user.email=qwen4@jrehkemper.de
+  commit -s ...` (the `-s` trailer then reads `Signed-off-by: qwen4`).
+- Every PR the agent opens carries `Signed-off-by: qwen4` in its body and
+  states that the implementation, tests, and pasted `make check` output are
+  the agent's work.
+- Commits the owner makes keep the owner's identity; the agent never
+  re-authors or re-signs someone else's commits.
+
 ## Definition of done (every issue)
 
 - [ ] Work sits on an `issue-NNN-slug` branch as **small atomic commits**
