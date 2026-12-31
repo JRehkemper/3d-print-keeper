@@ -1,6 +1,6 @@
 # Issue 003 — Core schema: blob, formats, models, versions, files
 
-- **Status:** planned
+- **Status:** in-progress (2026-12-30)
 - **Phase:** 1 — Foundation
 - **Size:** M
 - **Depends on:** 002
