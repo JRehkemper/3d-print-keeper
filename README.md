@@ -66,7 +66,7 @@ manage the schema by hand:
 ./keeper migrate down 1     # revert the last migration
 ```
 
-The `backup` subcommand is a stub until issue 018 lands.
+Backup and restore ship as subcommands — see the Usage section below.
 
 ## Usage
 
@@ -81,6 +81,15 @@ The `backup` subcommand is a stub until issue 018 lands.
   adds a version) archive files through the browser, reusing the same
   ingest pipeline as the CLI.
 - `keeper migrate up | down [N] | status` — manual migration tooling.
+- `keeper backup [--out DIR]` — archive the collection: a timestamped
+  `pg_dump` of the database plus a `tar.gz` of the blob store, written
+  under `BACKUP_DIR` (or `--out DIR`). In the compose stack:
+  `docker compose exec app keeper backup` — the app image ships the
+  PostgreSQL 18 client tools.
+- `keeper restore --from DIR --confirm` — rebuild the database and the
+  blob store from the newest backup pair in `DIR`. Destructive by
+  design: the `--confirm` flag is required, and the app should be
+  stopped while restoring.
 
 ## Configuration
 
