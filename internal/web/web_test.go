@@ -23,10 +23,11 @@ func testStaticFS() fstest.MapFS {
 }
 
 // chromeHandler returns a handler wired only for the chrome routes (index,
-// healthz, static, 404). The archive routes (people) need a database; the
-// integration tests provide one with a real scratch database
-// (people_integration_test.go), so these unit tests may leave Deps.Pool
-// nil — the chrome routes never touch it (see web.Deps).
+// healthz, static, 404). The archive routes (models, downloads, people)
+// need a database and blob store; the integration tests provide those with
+// real scratch databases (models_integration_test.go,
+// people_integration_test.go), so these unit tests may leave Deps.Pool and
+// Deps.Store nil — the chrome routes never touch them (see web.Deps).
 func chromeHandler() http.Handler {
 	return web.Handler(web.Deps{Static: testStaticFS()})
 }

@@ -28,11 +28,11 @@ var staticFS embed.FS
 // healthzBody is the fixed JSON payload returned by /healthz.
 const healthzBody = `{"status":"ok"}`
 
-// Deps bundles the dependencies the HTTP handlers need (issue 010 onward,
-// same shape as issue 007's): the database pool behind the archive routes,
-// the blob store serving downloads, and the static assets. The chrome
-// routes (index, healthz, 404) touch none of them, so chrome-only tests
-// may leave Pool and Store nil; the archive routes require both.
+// Deps bundles the dependencies the HTTP handlers need (issue 007 onward):
+// the database pool behind the archive routes, the blob store serving
+// downloads, and the static assets. The chrome routes (index, healthz,
+// 404) touch none of them, so chrome-only tests may leave Pool and Store
+// nil; the archive routes require both.
 type Deps struct {
 	Pool   *pgxpool.Pool  // PostgreSQL pool backing the archive routes
 	Store  *storage.Store // content-addressed blob store (file downloads)
@@ -43,6 +43,12 @@ type Deps struct {
 //
 //   - GET /{$} renders the index page through the base layout;
 //   - GET /healthz reports liveness (kept from issue 001);
+//   - GET /models and GET /models/ list the archive's models, paginated
+//     (?page=&size=) and sortable (?sort=name|updated) (issue 007);
+//   - GET /models/{id} renders a model's version timeline — newest first —
+//     with each version's files and their download links (issue 007);
+//   - GET /files/{id}/download streams a file's blob under its original
+//     filename (issue 007);
 //   - GET /people and GET /people/ list the people (name, email, notes,
 //     created) with a create form (issue 010);
 //   - GET /people/{id}/edit renders a person's edit form, POST to it to
@@ -60,6 +66,12 @@ func Handler(deps Deps) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", handleIndex)
 	mux.HandleFunc("GET /healthz", handleHealthz)
+	// {$} matches "/models" and "/models/" exactly (the nav links point
+	// at the trailing-slash form); "/models/{id}" is the detail route and
+	// matches no other shape.
+	mux.HandleFunc("GET /models/{$}", handleModelsList(deps))
+	mux.HandleFunc("GET /models/{id}", handleModelDetail(deps))
+	mux.HandleFunc("GET /files/{id}/download", handleFileDownload(deps))
 	// {$} matches "/people" and "/people/" exactly (the nav link points at
 	// the trailing-slash form); the /people/{id}/… routes are the more
 	// specific patterns and win for their shapes.

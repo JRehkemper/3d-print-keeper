@@ -9,11 +9,13 @@ Thingiverse and Printables.
 ## Status
 
 **Foundation.** The skeleton, migration tooling, core schema, blob store,
-web scaffold, and G-code parser are in place; the people list, create,
-edit, and delete pages (`/people`) ship with issue 010. Work proceeds
-issue by issue. Issues are tracked on GitHub (the source of truth — see
-`ROADMAP.md` for milestones and `docs/GUIDELINES.md` for the contract each
-change follows).
+**Foundation.** The skeleton, migration tooling, core schema, blob store,
+web scaffold, and G-code parser are in place; the model list, detail, and
+download pages (`/models`, `/models/{id}`, `/files/{id}/download`) ship
+with issue 007, and the people list, create, edit, and delete pages
+(`/people`) ship with issue 010. Work proceeds issue by issue. Issues are
+tracked on GitHub (the source of truth — see `ROADMAP.md` for milestones
+and `docs/GUIDELINES.md` for the contract each change follows).
 
 ## Planned stack
 
@@ -42,7 +44,8 @@ change follows).
   reachable.
 - `docker compose up` — app + Postgres 18 dev stack; the web scaffold
   (issue 006: layout, nav, error pages) renders at `http://localhost:8080/`,
-  the people pages (issue 010) under `http://localhost:8080/people/`, and
-  the health endpoint at `http://localhost:8080/healthz`.
+  the model pages (issue 007) under `http://localhost:8080/models/`, the
+  people pages (issue 010) under `http://localhost:8080/people/`, and the
+  health endpoint at `http://localhost:8080/healthz`.
 - Config is env-only: `DATABASE_URL`, `LISTEN_ADDR`, `DATA_DIR`,
   `UPLOAD_MAX_BYTES`, `BACKUP_DIR` — see `internal/config`.

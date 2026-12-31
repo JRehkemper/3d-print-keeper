@@ -1,8 +1,8 @@
 package web
 
 // Index is the home page (GET /): a short introduction to the archive.
-// Model pages arrive with issue 007; until then the nav sections lead to
-// the 404 page.
+// The model list and detail pages (issue 007) link from the nav; Search,
+// Queue, and Tags arrive with their issues.
 templ Index() {
 	<h2>Welcome</h2>
 	<p>
@@ -11,7 +11,8 @@ templ Index() {
 		G-code metadata (printer, filament, print time).
 	</p>
 	<p>
-		The nav sections (Models, Search, Queue, Tags) fill in over the
-		next issues; until then their links lead to the 404 page.
+		Browse the archive under Models; the Search, Queue, and Tags
+		sections fill in over the next issues — until then their links
+		lead to the 404 page.
 	</p>
 }
