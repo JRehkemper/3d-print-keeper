@@ -26,12 +26,16 @@ import (
 
 // Target says where an imported file lands: either as the next version of
 // the model ModelID, or as version 1 of a new model named NewName. Exactly
-// one of the two must be set. Label optionally annotates the version
-// (model_version.label; empty means none).
+// one of the two must be set. Label and Notes optionally annotate the
+// version (model_version.label / notes; empty means none). Description
+// optionally describes a new model (model.description); it is only used
+// when NewName creates the model and ignored for existing ones.
 type Target struct {
-	ModelID int64  // add a version to this model (0 = unset)
-	NewName string // create this model ("" = unset)
-	Label   string // version label (may be empty)
+	ModelID     int64  // add a version to this model (0 = unset)
+	NewName     string // create this model ("" = unset)
+	Label       string // version label (may be empty)
+	Notes       string // version notes (may be empty)
+	Description string // new-model description (may be empty)
 }
 
 // Result reports what an import created: the blob's hash and size, the
@@ -121,7 +125,7 @@ func (p *Pipeline) Import(ctx context.Context, path string, target Target) (Resu
 		modelID = target.ModelID
 	case target.NewName != "":
 		var err error
-		modelID, err = db.CreateModel(ctx, tx, target.NewName)
+		modelID, err = db.CreateModel(ctx, tx, target.NewName, target.Description)
 		if err != nil {
 			return Result{}, fmt.Errorf("ingest: import %s: %w", path, err)
 		}
@@ -132,7 +136,7 @@ func (p *Pipeline) Import(ctx context.Context, path string, target Target) (Resu
 		return Result{}, fmt.Errorf("ingest: import %s: %w", path, err)
 	}
 
-	versionID, err := db.CreateModelVersion(ctx, tx, modelID, versionNo, target.Label)
+	versionID, err := db.CreateModelVersion(ctx, tx, modelID, versionNo, target.Label, target.Notes)
 	if err != nil {
 		return Result{}, fmt.Errorf("ingest: import %s: %w", path, err)
 	}

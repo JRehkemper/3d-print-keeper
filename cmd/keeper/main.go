@@ -171,9 +171,14 @@ func serve(ctx context.Context) error {
 		return fmt.Errorf("keeper serve: blob store: %w", err)
 	}
 
+	// The upload forms (issue 008) run the same ingest pipeline as the CLI
+	// (ADR 0002): one pipeline for every import path, built once for the
+	// server's lifetime.
+	pipeline := ingest.New(pool, store, cfg.UploadMaxBytes)
+
 	srv := &http.Server{
 		Addr:    cfg.ListenAddr,
-		Handler: web.Handler(web.Deps{Pool: pool, Store: store, Static: web.StaticFS()}),
+		Handler: web.Handler(web.Deps{Pool: pool, Store: store, Ingest: pipeline, Static: web.StaticFS()}),
 		// ReadHeaderTimeout guards against slow-header clients; everything
 		// else stays on net/http defaults.
 		ReadHeaderTimeout: 10 * time.Second,
