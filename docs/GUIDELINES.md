@@ -110,10 +110,23 @@ owner work by the owner's own identity:
 - Numbered, append-only files in `migrations/`. **Never edit a migration
   that has been applied** anywhere; fix forward with a new one.
 - Version numbers are unique in the directory — two migrations sharing a
-  number abort `golang-migrate`. Parallel PRs coordinate their numbers:
-  a reserved number leaves a gap, and gaps are fine (the schema version
-  is the highest number present; a full `down` reverts one step per
-  *file*).
+  number abort `golang-migrate`. Gaps are fine *upwards*: a database
+  applies migrations across a missing number, and the schema version is
+  the **highest number present**, not the file count (a full `down`
+  reverts one step per *file*; the migration tests derive both numbers
+  from the directory accordingly).
+- Two caveats, both verified against golang-migrate v4.20.1:
+  - `MigrateUp`/`MigrateDown` refuse to run when the database's
+    **current** version is missing from the directory ("no migration
+    found for version N"). A database migrated by a sibling feature
+    branch will reject a branch that does not carry that branch's
+    number — a local-dev-only state; main never has such a gap.
+  - A migration whose version is **at or below** the database's current
+    version is **silently skipped** when it lands later. So when two
+    open PRs reserve different numbers, the one that merges *second*
+    must have the higher number — otherwise renumber it to the next
+    free number *before* merging (renumbering a not-yet-applied
+    migration is fine; "never edit" covers applied ones).
 - Every migration must be testable up **and** down on a clean database
   (integration test).
 - Schema changes that alter the data model get an ADR (or an update to an
