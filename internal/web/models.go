@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
@@ -26,16 +28,17 @@ const (
 )
 
 // handleModelsList serves GET /models (and /models/): the model list,
-// paginated and sortable (issue 007). See parseModelsQuery for the
-// parameter rules; a query failure is logged and answered with the 500
-// page.
+// paginated, sortable, and filterable by tag (issue 009). See
+// parseModelsQuery for the parameter rules; a query failure is logged and
+// answered with the 500 page.
 func handleModelsList(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		page, size, sort := parseModelsQuery(r)
+		tag := tagFilterFromQuery(r.URL.Query().Get("tag"))
 
-		models, total, err := db.ListModels(r.Context(), deps.Pool, page, size, sort)
+		models, total, err := db.ListModels(r.Context(), deps.Pool, page, size, sort, tag)
 		if err != nil {
-			slog.Error("web: list models", "page", page, "size", size, "sort", sort, "error", err)
+			slog.Error("web: list models", "page", page, "size", size, "sort", sort, "tag", tag, "error", err)
 			renderPage(w, r, http.StatusInternalServerError, "Models", InternalError())
 			return
 		}
@@ -47,8 +50,15 @@ func handleModelsList(deps Deps) http.HandlerFunc {
 		if page > pages {
 			page = pages // a page beyond the last shows the last page
 		}
-		renderPage(w, r, 0, "Models", ModelsList(models, page, pages, sort))
+		renderPage(w, r, 0, "Models", ModelsList(models, page, pages, sort, tag))
 	}
+}
+
+// tagFilterFromQuery normalizes the ?tag= parameter (issue 009): trimmed
+// and lowercased to match the stored (normalized) tag names; an empty
+// result means no filter.
+func tagFilterFromQuery(q string) string {
+	return strings.ToLower(strings.TrimSpace(q))
 }
 
 // parseModelsQuery normalizes the list page's ?page=, ?size=, and ?sort=
@@ -80,10 +90,10 @@ func parseModelsQuery(r *http.Request) (page, size int, sort string) {
 
 // handleModelDetail serves GET /models/{id}: the model's version timeline,
 // newest first, with each version's files and their download links (issue
-// 007), plus any ?msg= carried by a redirect — the upload forms (issue
-// 008) land here after a successful import. A non-numeric or missing id,
-// or a model that does not exist, gets the 404 page — never a 500 and
-// never a panic.
+// 007), the model's tags and the add-tag form (issue 009), and any
+// ?msg= carried by a redirect — the upload forms (issue 008) and the tag
+// forms land here after a write. A non-numeric or missing id, or a model
+// that does not exist, gets the 404 page — never a 500 and never a panic.
 func handleModelDetail(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -122,7 +132,23 @@ func handleModelDetail(deps Deps) http.HandlerFunc {
 				timeline = append(timeline, versionTimeline{version: v, files: files})
 			}
 
-			renderPage(w, r, 0, m.Name, ModelDetail(m, timeline, r.URL.Query().Get("msg")))
+			// The detail page's tag section (issue 009): the model's
+			// tags (with their remove forms) and every existing tag
+			// (the add form's choices).
+			tags, err := db.ListModelTags(r.Context(), deps.Pool, id)
+			if err != nil {
+				slog.Error("web: list model tags", "id", id, "error", err)
+				renderPage(w, r, http.StatusInternalServerError, "Models", InternalError())
+				return
+			}
+			availableTags, err := db.ListTags(r.Context(), deps.Pool)
+			if err != nil {
+				slog.Error("web: list tags", "error", err)
+				renderPage(w, r, http.StatusInternalServerError, "Models", InternalError())
+				return
+			}
+
+			renderPage(w, r, 0, m.Name, ModelDetail(m, timeline, tags, availableTags, r.URL.Query().Get("msg")))
 		}
 	}
 }
@@ -138,11 +164,16 @@ func modelURL(id int64) string {
 	return fmt.Sprintf("/models/%d", id)
 }
 
-// modelsPageURL builds the list-page URL for page (1-based) under sort.
-// Sort links reset to page 1 — the page of a different sort is not
-// preserved (documented on the page).
-func modelsPageURL(page int, sort string) string {
-	return fmt.Sprintf("/models/?page=%d&sort=%s", page, sort)
+// modelsPageURL builds the list-page URL for page (1-based) under sort,
+// carrying the active tag filter (issue 009). Sort links reset to page 1
+// — the page of a different sort is not preserved (documented on the
+// page) — but the filter carries over with both.
+func modelsPageURL(page int, sort, tag string) string {
+	u := fmt.Sprintf("/models/?page=%d&sort=%s", page, sort)
+	if tag != "" {
+		u += "&tag=" + url.QueryEscape(tag)
+	}
+	return u
 }
 
 // humanSize formats a byte count for display (issue 007): whole bytes
