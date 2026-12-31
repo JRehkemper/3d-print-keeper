@@ -4,7 +4,87 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
+
+	"github.com/jrehkemper/3d-print-keeper/internal/db"
 )
+
+// TestGcodeProfileLine covers the detail page's profile rendering
+// (issue 013): the full line, the "—" placeholder for fields the
+// slicer did not expose, the slicer-without-version case, and the
+// nil-profile note.
+func TestGcodeProfileLine(t *testing.T) {
+	tests := []struct {
+		name string
+		p    *db.GcodeProfile
+		want string
+	}{
+		{
+			name: "full profile",
+			p: &db.GcodeProfile{
+				Slicer:           strPtr("PrusaSlicer"),
+				SlicerVersion:    strPtr("2.8.1"),
+				Printer:          strPtr("MK4S"),
+				Filament:         strPtr("PLA"),
+				NozzleDiameterMM: floatPtr(0.4),
+				LayerHeightMM:    floatPtr(0.2),
+				EstPrintTime:     durPtr(3*time.Hour + 12*time.Minute + 45*time.Second),
+				FilamentLengthMM: i64Ptr(8422),
+				LayerCount:       intPtr(250),
+				Source:           "extracted",
+			},
+			want: "Slicer: PrusaSlicer 2.8.1 · Printer: MK4S · Material: PLA · " +
+				"Nozzle: 0.4 mm · Layer height: 0.2 mm · Est. time: 3h12m45s · " +
+				"Filament length: 8422 mm · Layers: 250 · Source: extracted",
+		},
+		{
+			name: "slicer without version",
+			p: &db.GcodeProfile{
+				Slicer: strPtr("Cura"),
+				Source: "extracted",
+			},
+			want: "Slicer: Cura · Printer: — · Material: — · Nozzle: — · " +
+				"Layer height: — · Est. time: — · Filament length: — · " +
+				"Layers: — · Source: extracted",
+		},
+		{
+			name: "partial profile",
+			p: &db.GcodeProfile{
+				Filament:         strPtr("PETG"),
+				NozzleDiameterMM: floatPtr(0.4),
+				EstPrintTime:     durPtr(50 * time.Minute),
+				Source:           "manual",
+			},
+			want: "Slicer: — · Printer: — · Material: PETG · Nozzle: 0.4 mm · " +
+				"Layer height: — · Est. time: 50m0s · Filament length: — · " +
+				"Layers: — · Source: manual",
+		},
+		{
+			name: "no profile",
+			p:    nil,
+			want: "No G-code profile extracted from this file's header.",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := gcodeProfileLine(tt.p); got != tt.want {
+				t.Errorf("gcodeProfileLine() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// The pointer helpers build the profile's nullable fields in tests;
+// strPtr lives in people_test.go (same package).
+
+func floatPtr(f float64) *float64 { return &f }
+
+func durPtr(d time.Duration) *time.Duration { return &d }
+
+func i64Ptr(i int64) *int64 { return &i }
+
+func intPtr(i int) *int { return &i }
 
 // TestParseModelsQuery covers the list page's parameter normalization
 // (issue 007): defaults, valid values, the size cap, and the fallbacks

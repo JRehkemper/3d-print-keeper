@@ -27,7 +27,10 @@ page, the model pages (`/models/`, `/models/{id}`) with their upload forms
 (`/people/`), the tag list (`/tags/`) with the model list's `?tag=`
 filter, the section navigation (Search and Queue are visible stubs until
 their issues land), and a health endpoint at `/api/v1/healthz`
-(machine-facing endpoints are versioned under `/api/v1/`, ADR 0009).
+(machine-facing endpoints are versioned under `/api/v1/`, ADR 0009). G-code
+imports also extract the slicer's header metadata — printer, filament,
+nozzle, layer height, estimated time — and the model detail page shows it
+per file, with unknown fields marked.
 
 Notes for local use:
 

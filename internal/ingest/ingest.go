@@ -14,6 +14,7 @@ package ingest
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
 	"github.com/jrehkemper/3d-print-keeper/internal/errs"
 	"github.com/jrehkemper/3d-print-keeper/internal/format"
+	"github.com/jrehkemper/3d-print-keeper/internal/gcode"
 	"github.com/jrehkemper/3d-print-keeper/internal/storage"
 )
 
@@ -150,21 +152,47 @@ func (p *Pipeline) Import(ctx context.Context, path string, target Target) (Resu
 		return Result{}, fmt.Errorf("ingest: import %s: commit: %w", path, err)
 	}
 
-	// Extraction seam for issue 013 (see gcodeSeam).
+	// G-code extraction (issue 013, ADR 0005): when the imported file is
+	// G-code, its header metadata is extracted into a gcode_profile row.
+	// Best-effort by design: the file rows are already committed and are
+	// the source of truth, so a failed extraction or profile write is
+	// logged, never fatal — and the UI (issue 014) lets the user fill or
+	// correct the profile by hand.
 	result := Result{SHA256: sha, Size: size, Format: fileFormat, ModelID: modelID, VersionID: versionID, FileID: fileID}
-	gcodeSeam(ctx, result)
+	if result.Format == "gcode" {
+		p.recordGcodeProfile(ctx, result)
+	}
 
 	return result, nil
 }
 
-// gcodeSeam is the clearly-marked seam issue 013 drops in: when an
-// imported file is G-code, its header metadata gets extracted into a
-// gcode_profile row (source=extracted; ADR 0005 — extraction never
-// overwrites a manual row). It is intentionally a no-op until 013 lands;
-// the import already records the format (Result.Format), so 013 can
-// branch on it without restructuring the pipeline.
-func gcodeSeam(_ context.Context, _ Result) {
-	// TODO(013): gcode.Extract + gcode_profile upsert for G-code files.
+// recordGcodeProfile extracts the header metadata of an imported
+// G-code file and stores it as an 'extracted' gcode_profile row
+// (issue 013, ADR 0005). It reads the blob back from the store — the
+// canonical content, not the caller's copy — so what lands in the
+// profile is exactly what was archived. It runs after the import
+// transaction: extraction is derived metadata, and holding the row
+// locks through a blob read would slow every concurrent import. Every
+// failure path is a warning and a return — the import itself has
+// already succeeded — and a 'manual' profile is never overwritten (the
+// upsert's ON CONFLICT WHERE clause enforces that, ADR 0005).
+func (p *Pipeline) recordGcodeProfile(ctx context.Context, result Result) {
+	rc, err := p.store.Open(ctx, result.SHA256)
+	if err != nil {
+		slog.Warn("ingest: open blob for gcode extraction", "file", result.FileID, "error", err)
+		return
+	}
+	defer func() { _ = rc.Close() }()
+
+	profile, err := gcode.Extract(ctx, rc)
+	if err != nil {
+		slog.Warn("ingest: extract gcode profile", "file", result.FileID, "error", err)
+		return
+	}
+
+	if err := db.UpsertExtractedProfile(ctx, p.pool, result.FileID, profile); err != nil {
+		slog.Warn("ingest: store gcode profile", "file", result.FileID, "error", err)
+	}
 }
 
 // validateTarget reports whether target names exactly one import target.
