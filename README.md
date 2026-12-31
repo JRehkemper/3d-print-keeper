@@ -8,9 +8,10 @@ Thingiverse and Printables.
 
 ## Status
 
-**Foundation.** Planning is complete (see `ROADMAP.md`); issue 001 (project
-skeleton) is the first code. Work proceeds issue by issue — see
-`docs/GUIDELINES.md` for the contract each change follows.
+**Foundation.** The skeleton, migration tooling, core schema, blob store,
+web scaffold, and G-code parser are in place; work proceeds issue by issue.
+Issues are tracked on GitHub (the source of truth — see `ROADMAP.md` for
+milestones and `docs/GUIDELINES.md` for the contract each change follows).
 
 ## Planned stack
 
@@ -27,7 +28,7 @@ skeleton) is the first code. Work proceeds issue by issue — see
 | `docs/ARCHITECTURE.md` | Stack, repo layout, data model, pipelines |
 | `docs/GUIDELINES.md` | How to work on this repo (agentic-engineering rules) |
 | `docs/adr/` | Architecture decision records |
-| `docs/issues/` | One markdown file per issue — the spec for each unit of work |
+| [GitHub issues](https://github.com/JRehkemper/3d-print-keeper/issues) | Issue tracker — the spec and status for each unit of work |
 
 ## Usage
 
