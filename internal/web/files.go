@@ -1,0 +1,156 @@
+package web
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jrehkemper/3d-print-keeper/internal/db"
+)
+
+// This file holds the file download endpoint (issue 007): it streams the
+// file's blob under its original filename. The stream is a plain io.Copy —
+// no whole-file buffering (the issue's note) — and the blob reader is
+// closed when the handler returns.
+
+// downloadContentTypes maps a file_format name to the Content-Type the
+// download endpoint serves (issue 007). Only formats whose type is
+// unambiguous are mapped; everything else (binary meshes, unknown) falls
+// back to application/octet-stream below. The Content-Disposition is what
+// makes the response a download regardless of type.
+var downloadContentTypes = map[string]string{
+	"gcode": "text/plain; charset=utf-8", // sliced printer instructions are text
+	"obj":   "text/plain; charset=utf-8", // Wavefront OBJ is ASCII
+	"step":  "text/plain; charset=utf-8", // ISO 10303-21 STEP is ASCII
+	"stp":   "text/plain; charset=utf-8",
+	"3mf":   "application/zip", // 3MF is a ZIP container
+}
+
+// defaultDownloadContentType is served for formats without a confident
+// mapping (stl, ply, off, amf, unknown).
+const defaultDownloadContentType = "application/octet-stream"
+
+// handleFileDownload serves GET /files/{id}/download (issue 007): the
+// file's blob, streamed under its original filename. A non-numeric or
+// missing id, a file row that does not exist, or a blob gone from disk
+// gets the 404 page; any other store failure is a 500.
+func handleFileDownload(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || id <= 0 {
+			renderPage(w, r, http.StatusNotFound, "Not found", NotFound(r.URL.Path))
+			return
+		}
+
+		f, err := db.GetFile(r.Context(), deps.Pool, id)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			renderPage(w, r, http.StatusNotFound, "Not found", NotFound(r.URL.Path))
+		case err != nil:
+			slog.Error("web: get file", "id", id, "error", err)
+			renderPage(w, r, http.StatusInternalServerError, "Download", InternalError())
+		default:
+			downloadFile(w, r, deps, f)
+		}
+	}
+}
+
+// downloadFile streams file f's blob to w with download headers. The blob
+// is opened after the row lookup; a blob missing from disk (an archive
+// inconsistency — blobs are never garbage-collected, ADR 0002) is logged
+// loudly and answered 404, any other store error a 500.
+func downloadFile(w http.ResponseWriter, r *http.Request, deps Deps, f db.File) {
+	rc, err := deps.Store.Open(r.Context(), f.BlobSHA256)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		slog.Error("web: blob missing from the store", "file", f.ID, "sha256", f.BlobSHA256, "error", err)
+		renderPage(w, r, http.StatusNotFound, "Not found", NotFound(r.URL.Path))
+	case err != nil:
+		slog.Error("web: open blob", "file", f.ID, "sha256", f.BlobSHA256, "error", err)
+		renderPage(w, r, http.StatusInternalServerError, "Download", InternalError())
+	default:
+		defer func() { _ = rc.Close() }()
+
+		w.Header().Set("Content-Disposition", contentDisposition(f.OriginalName))
+		w.Header().Set("Content-Type", downloadContentType(f.Format))
+		// The row knows the size — telling the browser up front lets it
+		// show download progress.
+		w.Header().Set("Content-Length", strconv.FormatInt(f.Size, 10))
+
+		if _, err := io.Copy(w, rc); err != nil {
+			// Headers are already on the wire; all that is left is to
+			// log the truncated stream.
+			slog.Error("web: stream blob", "file", f.ID, "sha256", f.BlobSHA256, "error", err)
+		}
+	}
+}
+
+// fileDownloadURL builds the download URL of file id (used by the detail
+// page's file links).
+func fileDownloadURL(id int64) string {
+	return fmt.Sprintf("/files/%d/download", id)
+}
+
+// downloadContentType returns the Content-Type for a file_format name:
+// the mapped type when known, application/octet-stream otherwise.
+func downloadContentType(format string) string {
+	if ct, ok := downloadContentTypes[format]; ok {
+		return ct
+	}
+	return defaultDownloadContentType
+}
+
+// contentDisposition builds a Content-Disposition header value that makes
+// the browser download the response under name (RFC 6266). The quoted
+// filename escapes backslashes and quotes and stays ASCII (non-ASCII
+// runes become _ in that fallback); names containing non-ASCII characters
+// additionally get an RFC 5987 filename* parameter carrying the exact
+// UTF-8 name, which modern browsers prefer over the quoted form.
+func contentDisposition(name string) string {
+	var b strings.Builder
+	b.WriteString(`attachment; filename="`)
+	ascii := true
+	for _, r := range name {
+		switch {
+		case r == '\\' || r == '"':
+			b.WriteRune('\\')
+			b.WriteRune(r)
+		case r < 0x20 || r > 0x7e:
+			ascii = false
+			b.WriteByte('_') // placeholder in the ASCII fallback
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteString(`"`)
+	if !ascii {
+		b.WriteString("; filename*=UTF-8''")
+		b.WriteString(percentEncode(name))
+	}
+	return b.String()
+}
+
+// percentEncode percent-encodes s for an RFC 5987 ext-val parameter:
+// every byte outside the unreserved set (letters, digits, -, ., _, ~)
+// becomes %XX. UTF-8 sequences encode byte by byte, which decoders
+// reassemble into the original characters.
+func percentEncode(s string) string {
+	var b strings.Builder
+	for i := range len(s) {
+		c := s[i]
+		switch {
+		case c >= 'A' && c <= 'Z', c >= 'a' && c <= 'z', c >= '0' && c <= '9',
+			c == '-', c == '.', c == '_', c == '~':
+			b.WriteByte(c)
+		default:
+			fmt.Fprintf(&b, "%%%02X", c)
+		}
+	}
+	return b.String()
+}
