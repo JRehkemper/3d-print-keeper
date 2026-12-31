@@ -8,7 +8,8 @@ package web
 // The Search, Queue, and Tags nav links are visible stubs: until their
 // issues (011, 016, 009) land, they lead to the 404 page. The issue allows
 // either keeping or hiding them; we keep them — the nav shows the planned
-// shape of the app, and the 404 page explains itself.
+// shape of the app, and the 404 page explains itself. People (issue 010)
+// is a real page.
 templ Page(title string, content templ.Component) {
 	<!DOCTYPE html>
 	<html lang="en">
@@ -24,6 +25,7 @@ templ Page(title string, content templ.Component) {
 				<h1><a href="/">3D Print Keeper</a></h1>
 				<nav aria-label="Sections">
 					<a href="/models/">Models</a>
+					<a href="/people/">People</a>
 					<a href="/search/">Search</a>
 					<a href="/queue/">Queue</a>
 					<a href="/tags/">Tags</a>

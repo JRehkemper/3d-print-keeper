@@ -49,6 +49,13 @@ type Deps struct {
 //     with each version's files and their download links (issue 007);
 //   - GET /files/{id}/download streams a file's blob under its original
 //     filename (issue 007);
+//   - GET /people and GET /people/ list the people (name, email, notes,
+//     created) with a create form (issue 010);
+//   - GET /people/{id}/edit renders a person's edit form, POST to it to
+//     save (issue 010);
+//   - POST /people/new creates a person, POST /people/{id}/delete deletes
+//     one (refusing when a print request references it — the check lands
+//     for real with roadmap 015) (issue 010);
 //   - GET /static/… serves files from deps.Static, which must be rooted
 //     at the static assets (use StaticFS for the embedded assets).
 //
@@ -59,12 +66,20 @@ func Handler(deps Deps) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", handleIndex)
 	mux.HandleFunc("GET /healthz", handleHealthz)
-	// {$} matches "/models" and "/models/" exactly (the nav stub links
-	// point at the trailing-slash form); "/models/{id}" is the detail
-	// route and matches no other shape.
+	// {$} matches "/models" and "/models/" exactly (the nav links point
+	// at the trailing-slash form); "/models/{id}" is the detail route and
+	// matches no other shape.
 	mux.HandleFunc("GET /models/{$}", handleModelsList(deps))
 	mux.HandleFunc("GET /models/{id}", handleModelDetail(deps))
 	mux.HandleFunc("GET /files/{id}/download", handleFileDownload(deps))
+	// {$} matches "/people" and "/people/" exactly (the nav link points at
+	// the trailing-slash form); the /people/{id}/… routes are the more
+	// specific patterns and win for their shapes.
+	mux.HandleFunc("GET /people/{$}", handlePeopleList(deps))
+	mux.HandleFunc("POST /people/new", handlePersonCreate(deps))
+	mux.HandleFunc("GET /people/{id}/edit", handlePersonEditForm(deps))
+	mux.HandleFunc("POST /people/{id}/edit", handlePersonEditSubmit(deps))
+	mux.HandleFunc("POST /people/{id}/delete", handlePersonDelete(deps))
 	mux.Handle("GET /static/", rejectTraversal(http.StripPrefix("/static/", http.FileServerFS(deps.Static))))
 	// Catch-all: net/http's ServeMux has no NotFoundHandler, and a bare
 	// "/" has the lowest pattern precedence, so every specific route
