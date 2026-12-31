@@ -1,7 +1,7 @@
 // Command keeper is the 3D Print Keeper application: an HTTP server that
 // archives 3D-printing files. Migrations run automatically on serve startup
-// (ADR 0008) and manually via the migrate subcommand; the import and backup
-// subcommands are stubs until their issues land (005, 018).
+// (ADR 0008) and manually via the migrate subcommand; import archives a
+// file into the store (issue 005); backup is a stub until issue 018 lands.
 package main
 
 import (
@@ -13,11 +13,13 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/jrehkemper/3d-print-keeper/internal/config"
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
+	"github.com/jrehkemper/3d-print-keeper/internal/ingest"
 	"github.com/jrehkemper/3d-print-keeper/internal/storage"
 	"github.com/jrehkemper/3d-print-keeper/internal/web"
 )
@@ -43,8 +45,10 @@ func run(ctx context.Context, args []string) error {
 		return serve(ctx)
 	case "migrate":
 		return migrate(ctx, args[1:])
-	case "import", "backup":
-		return fmt.Errorf("keeper %s: not implemented yet", args[0])
+	case "import":
+		return importCmd(ctx, args[1:])
+	case "backup":
+		return fmt.Errorf("keeper backup: not implemented yet")
 	default:
 		return fmt.Errorf("keeper: unknown subcommand %q", args[0])
 	}
@@ -195,4 +199,124 @@ func serve(ctx context.Context) error {
 	case err := <-errCh:
 		return err
 	}
+}
+
+// importCmd implements "keeper import <path> [--model ID | --new NAME]
+// [--label TEXT]" (issue 005): stream the file into the blob store and
+// record it as a new version of an existing model (--model) or as version
+// 1 of a new model (--new). It reads DATABASE_URL, DATA_DIR, and the
+// optional UPLOAD_MAX_BYTES cap from the environment (config.LoadCLI),
+// brings the schema up to date like serve does (ADR 0008), and prints the
+// blob's sha256, size, and format plus the created model/version/file ids.
+func importCmd(ctx context.Context, args []string) error {
+	path, target, err := parseImportArgs(args)
+	if err != nil {
+		return fmt.Errorf("keeper import: %w", err)
+	}
+
+	// Fail fast on a missing path before touching the database.
+	if _, err := os.Stat(path); err != nil {
+		return fmt.Errorf("keeper import: %w", err)
+	}
+
+	cfg, err := config.LoadCLI()
+	if err != nil {
+		return fmt.Errorf("keeper import: %w", err)
+	}
+
+	// Migrations run on import like on serve startup (ADR 0008), so a
+	// fresh stack works without a manual "keeper migrate up" first.
+	if _, err := db.MigrateUp(ctx, cfg.DatabaseURL); err != nil {
+		return fmt.Errorf("keeper import: migrate: %w", err)
+	}
+
+	pool, err := db.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return fmt.Errorf("keeper import: %w", err)
+	}
+	defer pool.Close()
+
+	store, err := storage.New(cfg.DataDir)
+	if err != nil {
+		return fmt.Errorf("keeper import: %w", err)
+	}
+
+	res, err := ingest.New(pool, store, cfg.UploadMaxBytes).Import(ctx, path, target)
+	if err != nil {
+		return fmt.Errorf("keeper import: %w", err)
+	}
+
+	fmt.Printf("imported %s\n  sha256:  %s\n  size:    %d bytes\n  format:  %s\n  model:   %d\n  version: %d\n  file:    %d\n",
+		path, res.SHA256, res.Size, res.Format, res.ModelID, res.VersionID, res.FileID)
+	return nil
+}
+
+// parseImportArgs parses "keeper import" arguments: exactly one file path,
+// exactly one of --model <id> or --new <name>, and an optional --label
+// <text>. Unlike the flag package, flags may follow the path — the
+// documented usage is "keeper import file.stl --new Bracket". Target
+// exclusivity is enforced here so misuse is reported without a database
+// connection; the pipeline enforces it again for library users.
+func parseImportArgs(args []string) (string, ingest.Target, error) {
+	var (
+		path string
+		seen int // positional arguments seen
+	)
+	var target ingest.Target
+
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch arg {
+		case "--model":
+			if i+1 >= len(args) {
+				return "", ingest.Target{}, errors.New("--model needs a model id")
+			}
+			id, err := strconv.ParseInt(args[i+1], 10, 64)
+			if err != nil {
+				return "", ingest.Target{}, fmt.Errorf("--model: invalid id %q: %w", args[i+1], err)
+			}
+			if id <= 0 {
+				return "", ingest.Target{}, fmt.Errorf("--model: id must be positive, got %d", id)
+			}
+			target.ModelID = id
+			i++
+		case "--new":
+			if i+1 >= len(args) {
+				return "", ingest.Target{}, errors.New("--new needs a model name")
+			}
+			if strings.TrimSpace(args[i+1]) == "" {
+				return "", ingest.Target{}, errors.New("--new: model name must not be empty")
+			}
+			target.NewName = args[i+1]
+			i++
+		case "--label":
+			if i+1 >= len(args) {
+				return "", ingest.Target{}, errors.New("--label needs text")
+			}
+			target.Label = args[i+1]
+			i++
+		default:
+			if strings.HasPrefix(arg, "-") {
+				return "", ingest.Target{}, fmt.Errorf("unknown flag %q", arg)
+			}
+			if seen > 0 {
+				return "", ingest.Target{}, fmt.Errorf("unexpected argument %q (import takes exactly one file path)", arg)
+			}
+			path = arg
+			seen++
+		}
+	}
+
+	if seen == 0 {
+		return "", ingest.Target{}, errors.New("missing file path (usage: keeper import <path> [--model ID | --new NAME] [--label TEXT])")
+	}
+
+	switch {
+	case target.ModelID != 0 && target.NewName != "":
+		return "", ingest.Target{}, errors.New("--model and --new are mutually exclusive")
+	case target.ModelID == 0 && target.NewName == "":
+		return "", ingest.Target{}, errors.New("one target is required: --model <id> or --new <name>")
+	}
+
+	return path, target, nil
 }

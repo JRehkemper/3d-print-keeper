@@ -172,3 +172,97 @@ func TestDefaultUploadMaxBytes(t *testing.T) {
 		t.Errorf("DefaultUploadMaxBytes = %d, want 512 MiB", config.DefaultUploadMaxBytes)
 	}
 }
+
+// TestLoadCLI covers the CLI config loader used by keeper import (issue
+// 005): DATABASE_URL and DATA_DIR are required, LISTEN_ADDR is not, and
+// UPLOAD_MAX_BYTES is optional but validated.
+func TestLoadCLI(t *testing.T) {
+	tests := []struct {
+		name    string
+		env     map[string]string
+		want    config.Config
+		wantErr string // substring expected in the error message
+	}{
+		{
+			name: "valid minimal",
+			env: map[string]string{
+				"DATABASE_URL": "postgres://localhost/keeper",
+				"DATA_DIR":     "/data",
+			},
+			want: config.Config{
+				DatabaseURL:    "postgres://localhost/keeper",
+				DataDir:        "/data",
+				UploadMaxBytes: config.DefaultUploadMaxBytes,
+			},
+		},
+		{
+			name: "valid with cap",
+			env: map[string]string{
+				"DATABASE_URL":     "postgres://localhost/keeper",
+				"DATA_DIR":         "/data",
+				"UPLOAD_MAX_BYTES": "1024",
+			},
+			want: config.Config{
+				DatabaseURL:    "postgres://localhost/keeper",
+				DataDir:        "/data",
+				UploadMaxBytes: 1024,
+			},
+		},
+		{
+			name:    "missing DATABASE_URL",
+			env:     map[string]string{"DATA_DIR": "/data"},
+			wantErr: "DATABASE_URL",
+		},
+		{
+			name:    "missing DATA_DIR",
+			env:     map[string]string{"DATABASE_URL": "postgres://x/y"},
+			wantErr: "DATA_DIR",
+		},
+		{
+			name: "invalid UPLOAD_MAX_BYTES not a number",
+			env: map[string]string{
+				"DATABASE_URL":     "postgres://x/y",
+				"DATA_DIR":         "/data",
+				"UPLOAD_MAX_BYTES": "abc",
+			},
+			wantErr: "UPLOAD_MAX_BYTES",
+		},
+		{
+			name: "invalid UPLOAD_MAX_BYTES zero",
+			env: map[string]string{
+				"DATABASE_URL":     "postgres://x/y",
+				"DATA_DIR":         "/data",
+				"UPLOAD_MAX_BYTES": "0",
+			},
+			wantErr: "UPLOAD_MAX_BYTES",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, key := range configKeys {
+				t.Setenv(key, "")
+			}
+			for key, value := range tt.env {
+				t.Setenv(key, value)
+			}
+
+			got, err := config.LoadCLI()
+			if tt.wantErr != "" {
+				if err == nil {
+					t.Fatalf("LoadCLI() error = nil, want error containing %q", tt.wantErr)
+				}
+				if !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("LoadCLI() error = %v, want it to contain %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("LoadCLI() unexpected error: %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("LoadCLI() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}

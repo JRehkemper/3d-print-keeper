@@ -62,20 +62,58 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("config: DATA_DIR is required")
 	}
 
-	cfg.UploadMaxBytes = DefaultUploadMaxBytes
-	if raw := os.Getenv("UPLOAD_MAX_BYTES"); raw != "" {
-		n, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil {
-			return Config{}, fmt.Errorf("config: invalid UPLOAD_MAX_BYTES %q: %w", raw, err)
-		}
-		if n <= 0 {
-			return Config{}, fmt.Errorf("config: UPLOAD_MAX_BYTES must be positive, got %d", n)
-		}
-		cfg.UploadMaxBytes = n
+	maxBytes, err := uploadMaxBytes()
+	if err != nil {
+		return Config{}, err
 	}
+	cfg.UploadMaxBytes = maxBytes
 
 	cfg.BackupDir = os.Getenv("BACKUP_DIR")
 	return cfg, nil
+}
+
+// LoadCLI loads the settings the CLI subcommands need (import today,
+// backup later): DATABASE_URL and DATA_DIR are required; UPLOAD_MAX_BYTES
+// optionally overrides the default upload cap. Serve-only settings such as
+// LISTEN_ADDR are not required — see Load.
+func LoadCLI() (Config, error) {
+	var cfg Config
+
+	cfg.DatabaseURL = os.Getenv("DATABASE_URL")
+	if cfg.DatabaseURL == "" {
+		return Config{}, fmt.Errorf("config: DATABASE_URL is required")
+	}
+
+	cfg.DataDir = os.Getenv("DATA_DIR")
+	if cfg.DataDir == "" {
+		return Config{}, fmt.Errorf("config: DATA_DIR is required")
+	}
+
+	maxBytes, err := uploadMaxBytes()
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.UploadMaxBytes = maxBytes
+
+	return cfg, nil
+}
+
+// uploadMaxBytes returns the UPLOAD_MAX_BYTES setting: the default when
+// unset, the parsed value otherwise. An invalid or non-positive value is
+// rejected with a wrapped error naming the variable.
+func uploadMaxBytes() (int64, error) {
+	raw := os.Getenv("UPLOAD_MAX_BYTES")
+	if raw == "" {
+		return DefaultUploadMaxBytes, nil
+	}
+	n, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("config: invalid UPLOAD_MAX_BYTES %q: %w", raw, err)
+	}
+	if n <= 0 {
+		return 0, fmt.Errorf("config: UPLOAD_MAX_BYTES must be positive, got %d", n)
+	}
+	return n, nil
 }
 
 // validateListenAddr checks that addr is a usable host:port TCP address: the

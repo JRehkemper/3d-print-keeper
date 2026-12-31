@@ -60,8 +60,18 @@ manage the schema by hand:
 ./keeper migrate down 1     # revert the last migration
 ```
 
-The `import` and `backup` subcommands are stubs until their issues land
-(005 and 018).
+The `backup` subcommand is a stub until issue 018 lands.
+
+## Usage
+
+- `keeper import <file> --new <name>` — archive a file as a new model;
+  `--model <id>` adds a version to an existing model instead, and `--label`
+  annotates the version. Prints the blob's sha256, size, and format plus
+  the created model/version/file ids. Re-importing identical bytes is
+  idempotent: one blob, a new file row. Config comes from the environment:
+  `DATABASE_URL`, `DATA_DIR`, optional `UPLOAD_MAX_BYTES`.
+- `keeper serve` — the HTTP server (migrations run on every startup).
+- `keeper migrate up | down [N] | status` — manual migration tooling.
 
 ## Configuration
 

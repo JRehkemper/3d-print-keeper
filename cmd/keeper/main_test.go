@@ -1,16 +1,26 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
 // TestRunSubcommandDispatch checks the subcommand router, including the
 // error paths of the migrate subcommand (issue 002: bad/missing
-// DATABASE_URL, unknown direction, invalid step count). None of these
-// cases needs a running database: every one of them fails before a
-// connection is attempted.
+// DATABASE_URL, unknown direction, invalid step count) and the argument
+// handling of import (issue 005). None of these cases needs a running
+// database: every one of them fails before a connection is attempted.
 func TestRunSubcommandDispatch(t *testing.T) {
+	// A real sample file for the import cases that get past argument
+	// parsing; none of them reaches the database.
+	dir := t.TempDir()
+	sample := filepath.Join(dir, "sample.stl")
+	if err := os.WriteFile(sample, []byte("solid"), 0o644); err != nil {
+		t.Fatalf("write sample file: %v", err)
+	}
+
 	tests := []struct {
 		name    string
 		args    []string
@@ -59,9 +69,65 @@ func TestRunSubcommandDispatch(t *testing.T) {
 			wantErr: "unexpected argument",
 		},
 		{
-			name:    "import is a stub",
-			args:    []string{"import"},
-			wantErr: "keeper import: not implemented yet",
+			name:    "import without path",
+			args:    []string{"import", "--new", "Bracket"},
+			wantErr: "missing file path",
+		},
+		{
+			name:    "import without a target",
+			args:    []string{"import", sample},
+			wantErr: "one target is required",
+		},
+		{
+			name:    "import with both targets",
+			args:    []string{"import", sample, "--model", "1", "--new", "Bracket"},
+			wantErr: "mutually exclusive",
+		},
+		{
+			name:    "import unknown flag",
+			args:    []string{"import", sample, "--wat", "x"},
+			wantErr: `unknown flag "--wat"`,
+		},
+		{
+			name:    "import --model without value",
+			args:    []string{"import", sample, "--model"},
+			wantErr: "--model needs a model id",
+		},
+		{
+			name:    "import --model non-numeric id",
+			args:    []string{"import", sample, "--model", "abc"},
+			wantErr: "invalid id",
+		},
+		{
+			name:    "import --model zero id",
+			args:    []string{"import", sample, "--model", "0"},
+			wantErr: "must be positive",
+		},
+		{
+			name:    "import --new empty name",
+			args:    []string{"import", sample, "--new", "  "},
+			wantErr: "must not be empty",
+		},
+		{
+			name:    "import two file paths",
+			args:    []string{"import", sample, "extra.stl", "--new", "X"},
+			wantErr: "exactly one file path",
+		},
+		{
+			name:    "import missing file",
+			args:    []string{"import", filepath.Join(dir, "no-such.stl"), "--new", "Bracket"},
+			wantErr: "no such file or directory",
+		},
+		{
+			name:    "import without DATABASE_URL",
+			args:    []string{"import", sample, "--new", "Bracket"},
+			wantErr: "DATABASE_URL is required",
+		},
+		{
+			name:    "import with bad DATABASE_URL",
+			args:    []string{"import", sample, "--new", "Bracket"},
+			env:     map[string]string{"DATABASE_URL": "not-a-url", "DATA_DIR": "/data"},
+			wantErr: "db: connect for migrations",
 		},
 		{
 			name:    "backup is a stub",
