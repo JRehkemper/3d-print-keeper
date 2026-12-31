@@ -34,7 +34,10 @@ A self-hosted app that is the single source of truth for 3D-printing files:
 
 Rationale: one small static binary, server-rendered pages with minimal JS,
 no external services. Postgres full-text search covers the search needs
-without Elasticsearch or vector databases (ADR 0004).
+without Elasticsearch or vector databases (ADR 0004). Machine-facing
+endpoints (healthz, file downloads) mount under the versioned prefix
+`/api/v1/` (ADR 0009); server-rendered pages are the UI and stay
+unversioned.
 
 ## 3. Repository layout
 
@@ -277,7 +280,7 @@ docker-compose.yml
         env: DATABASE_URL, LISTEN_ADDR=:8080, DATA_DIR=/data,
              UPLOAD_MAX_BYTES, BACKUP_DIR
         volumes: blobs (named volume), backups (named volume)
-        healthcheck: GET /healthz
+        healthcheck: GET /api/v1/healthz
   db:   postgres:18-alpine, volume pgdata, healthcheck pg_isready
 ```
 

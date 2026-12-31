@@ -25,7 +25,8 @@ startup. Then open <http://localhost:8080/>: today that serves the home
 page, the model pages (`/models/`, `/models/{id}`) and the people pages
 (`/people/`), the tag list (`/tags/`) with the model list's `?tag=`
 filter, the section navigation (Search and Queue are visible stubs until
-their issues land), and a health endpoint at `/healthz`.
+their issues land), and a health endpoint at `/api/v1/healthz`
+(machine-facing endpoints are versioned under `/api/v1/`, ADR 0009).
 
 Notes for local use:
 
