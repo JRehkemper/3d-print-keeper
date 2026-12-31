@@ -19,6 +19,7 @@ import (
 
 	"github.com/a-h/templ"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jrehkemper/3d-print-keeper/internal/ingest"
 	"github.com/jrehkemper/3d-print-keeper/internal/storage"
 )
 
@@ -33,13 +34,16 @@ const healthzBody = `{"status":"ok"}`
 
 // Deps bundles the dependencies the HTTP handlers need (issue 007 onward):
 // the database pool behind the archive routes, the blob store serving
-// downloads, and the static assets. The chrome routes (index, healthz,
-// 404) touch none of them, so chrome-only tests may leave Pool and Store
-// nil; the archive routes require both.
+// downloads, the ingest pipeline running the upload forms (issue 008),
+// and the static assets. The chrome routes (index, healthz, 404) touch
+// none of them, so chrome-only tests may leave Pool, Store, and Ingest
+// nil; the archive routes require Pool and Store, the upload routes
+// additionally Ingest.
 type Deps struct {
-	Pool   *pgxpool.Pool  // PostgreSQL pool backing the archive routes
-	Store  *storage.Store // content-addressed blob store (file downloads)
-	Static fs.FS          // filesystem served under /static/ (use StaticFS)
+	Pool   *pgxpool.Pool    // PostgreSQL pool backing the archive routes
+	Store  *storage.Store   // content-addressed blob store (file downloads)
+	Ingest *ingest.Pipeline // upload pipeline, same as the CLI's (ADR 0002)
+	Static fs.FS            // filesystem served under /static/ (use StaticFS)
 }
 
 // Handler returns the application HTTP handler:
@@ -53,6 +57,10 @@ type Deps struct {
 //   - GET /models/{id} renders a model's version timeline — newest first —
 //     with each version's files and their download links (issue 007), and
 //     the model's tags with their management forms (issue 009);
+//   - GET /models/new renders the new-model upload form and POST to it
+//     creates the model from the uploaded files (issue 008);
+//   - GET /models/{id}/versions/new renders the add-a-version upload form
+//     and POST to it attaches the uploaded files to the model (issue 008);
 //   - GET /tags and GET /tags/ list the tags with their usage counts and
 //     a create form; POST /tags/new creates one (issue 009);
 //   - POST /models/{id}/tags/assign and POST /models/{id}/tags/remove
@@ -83,6 +91,13 @@ func Handler(deps Deps) http.Handler {
 	// matches no other shape.
 	mux.HandleFunc("GET /models/{$}", handleModelsList(deps))
 	mux.HandleFunc("GET /models/{id}", handleModelDetail(deps))
+	// The upload forms (issue 008): the static "/models/new" pattern wins
+	// over "/models/{id}" for exactly that path; the version forms are the
+	// more specific patterns under the detail route's shape.
+	mux.HandleFunc("GET /models/new", handleModelNewForm(deps))
+	mux.HandleFunc("POST /models/new", handleModelNewSubmit(deps))
+	mux.HandleFunc("GET /models/{id}/versions/new", handleVersionUploadForm(deps))
+	mux.HandleFunc("POST /models/{id}/versions/new", handleVersionUploadSubmit(deps))
 	mux.HandleFunc("GET /api/v1/files/{id}/download", handleFileDownload(deps))
 	// {$} matches "/people" and "/people/" exactly (the nav link points at
 	// the trailing-slash form); the /people/{id}/… routes are the more
