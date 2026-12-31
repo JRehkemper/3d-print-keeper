@@ -87,8 +87,9 @@ func createTestDatabase(ctx context.Context, t *testing.T, rawURL string) string
 // the highest version number in the embedded migration directory. It is
 // derived here — not counted from the files — so the migration tests stay
 // correct as migrations are appended (issue 002, then 003, …) *and* when
-// a version number is deliberately unused (two migrations sharing a
-// version number abort golang-migrate; gaps do not — docs/GUIDELINES.md).
+// a version number is deliberately unused (0004 is reserved for the tags
+// migration, issue 009 / PR #49: two migrations sharing a version number
+// abort golang-migrate, gaps do not).
 func latestVersion(t *testing.T) int {
 	t.Helper()
 
@@ -119,9 +120,9 @@ func latestVersion(t *testing.T) int {
 
 // migrationCount returns the number of *.up.sql files in the embedded
 // source — the step count MigrateDown reverts in one call (golang-migrate
-// counts migrations, not version numbers; the two differ whenever a
-// version number is deliberately unused). Deriving it here keeps the
-// migration tests correct as migrations are appended (issue 002, then 003, …).
+// counts migrations, not version numbers; with the reserved 0004 gap the
+// two differ). Deriving it here keeps the migration tests correct as
+// migrations are appended (issue 002, then 003, …).
 func migrationCount(t *testing.T) int {
 	t.Helper()
 
