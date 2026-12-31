@@ -17,7 +17,8 @@ import templruntime "github.com/a-h/templ/runtime"
 // The Search, Queue, and Tags nav links are visible stubs: until their
 // issues (011, 016, 009) land, they lead to the 404 page. The issue allows
 // either keeping or hiding them; we keep them — the nav shows the planned
-// shape of the app, and the 404 page explains itself.
+// shape of the app, and the 404 page explains itself. People (issue 010)
+// is a real page.
 func Page(title string, content templ.Component) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -42,13 +43,13 @@ func Page(title string, content templ.Component) templ.Component {
 		var templ_7745c5c3_Var2 string
 		templ_7745c5c3_Var2, templ_7745c5c3_Err = templ.JoinStringErrs(title)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/layout.templ`, Line: 18, Col: 17}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/layout.templ`, Line: 19, Col: 17}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var2))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</title><link rel=\"stylesheet\" href=\"/static/app.css\"><script src=\"/static/htmx.min.js\"></script></head><body><header><h1><a href=\"/\">3D Print Keeper</a></h1><nav aria-label=\"Sections\"><a href=\"/models/\">Models</a> <a href=\"/search/\">Search</a> <a href=\"/queue/\">Queue</a> <a href=\"/tags/\">Tags</a></nav></header><main>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</title><link rel=\"stylesheet\" href=\"/static/app.css\"><script src=\"/static/htmx.min.js\"></script></head><body><header><h1><a href=\"/\">3D Print Keeper</a></h1><nav aria-label=\"Sections\"><a href=\"/models/\">Models</a> <a href=\"/people/\">People</a> <a href=\"/search/\">Search</a> <a href=\"/queue/\">Queue</a> <a href=\"/tags/\">Tags</a></nav></header><main>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

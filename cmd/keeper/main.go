@@ -156,7 +156,8 @@ func serve(ctx context.Context) error {
 	slog.Info("keeper serve: schema migrations up to date", "version", version)
 
 	// The archive routes (issue 007) read the database and stream blobs
-	// for downloads; both live as long as the server. The pool is closed
+	// for downloads; the people routes (issue 010) read the database as
+	// well. Pool and store live as long as the server: the pool is closed
 	// when serve returns — after Shutdown has let in-flight requests
 	// finish.
 	pool, err := db.Open(ctx, cfg.DatabaseURL)
