@@ -4,10 +4,15 @@ import "github.com/jrehkemper/3d-print-keeper/internal/db"
 
 // ModelDetail is the model detail page (GET /models/{id}, issue 007): the
 // model's version timeline — newest first — with each version's label,
-// notes, and files (original name, format, size, download link). Absent
-// fields render as clear placeholders rather than blank confusion.
-templ ModelDetail(m db.Model, timeline []versionTimeline) {
+// notes, and files (original name, format, size, download link), plus any
+// ?msg= carried by a redirect (the upload forms, issue 008, land here
+// after a successful import). Absent fields render as clear placeholders
+// rather than blank confusion.
+templ ModelDetail(m db.Model, timeline []versionTimeline, msg string) {
 	<h2>{ m.Name }</h2>
+	if msg != "" {
+		<p class="message">{ msg }</p>
+	}
 	if m.Description != nil {
 		<p>{ *m.Description }</p>
 	}

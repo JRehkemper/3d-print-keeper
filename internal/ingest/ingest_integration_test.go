@@ -259,6 +259,61 @@ func TestPipelineImport(t *testing.T) {
 			},
 		},
 		{
+			name: "description and notes are stored",
+			run: func(t *testing.T) {
+				ctx, pool, _, _, p := fixture(t, 1<<20)
+				path := writeFile(t, "bracket.stl", "solid cube bytes")
+
+				res, err := p.Import(ctx, path, ingest.Target{
+					NewName:     "Bracket",
+					Description: "A printed bracket for the shelf.",
+					Label:       "v1 — first pass",
+					Notes:       "Printed with a 0.2 mm layer height.",
+				})
+				if err != nil {
+					t.Fatalf("Import: %v", err)
+				}
+
+				var desc, label, notes *string
+				if err := pool.QueryRow(ctx,
+					`SELECT m.description, mv.label, mv.notes
+					 FROM file f
+					 JOIN model_version mv ON mv.id = f.version_id
+					 JOIN model m ON m.id = mv.model_id
+					 WHERE f.id = $1`,
+					res.FileID).Scan(&desc, &label, &notes); err != nil {
+					t.Fatalf("read description/label/notes: %v", err)
+				}
+				if desc == nil || *desc != "A printed bracket for the shelf." {
+					t.Errorf("model description = %v, want %q", desc, "A printed bracket for the shelf.")
+				}
+				if label == nil || *label != "v1 — first pass" {
+					t.Errorf("version label = %v, want %q", label, "v1 — first pass")
+				}
+				if notes == nil || *notes != "Printed with a 0.2 mm layer height." {
+					t.Errorf("version notes = %v, want %q", notes, "Printed with a 0.2 mm layer height.")
+				}
+
+				// An import into the existing model carries its notes too.
+				path2 := writeFile(t, "bracket_v2.stl", "fixed overhang bytes")
+				res2, err := p.Import(ctx, path2, ingest.Target{ModelID: res.ModelID, Notes: "Sliced at 50 mm/s."})
+				if err != nil {
+					t.Fatalf("second Import: %v", err)
+				}
+				var notes2 *string
+				if err := pool.QueryRow(ctx,
+					`SELECT mv.notes FROM file f
+					 JOIN model_version mv ON mv.id = f.version_id
+					 WHERE f.id = $1`,
+					res2.FileID).Scan(&notes2); err != nil {
+					t.Fatalf("read second version notes: %v", err)
+				}
+				if notes2 == nil || *notes2 != "Sliced at 50 mm/s." {
+					t.Errorf("second version notes = %v, want %q", notes2, "Sliced at 50 mm/s.")
+				}
+			},
+		},
+		{
 			name: "same bytes twice: one blob, two file rows in two versions",
 			run: func(t *testing.T) {
 				ctx, pool, _, blobDir, p := fixture(t, 1<<20)

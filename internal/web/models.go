@@ -80,8 +80,10 @@ func parseModelsQuery(r *http.Request) (page, size int, sort string) {
 
 // handleModelDetail serves GET /models/{id}: the model's version timeline,
 // newest first, with each version's files and their download links (issue
-// 007). A non-numeric or missing id, or a model that does not exist, gets
-// the 404 page — never a 500 and never a panic.
+// 007), plus any ?msg= carried by a redirect — the upload forms (issue
+// 008) land here after a successful import. A non-numeric or missing id,
+// or a model that does not exist, gets the 404 page — never a 500 and
+// never a panic.
 func handleModelDetail(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -120,7 +122,7 @@ func handleModelDetail(deps Deps) http.HandlerFunc {
 				timeline = append(timeline, versionTimeline{version: v, files: files})
 			}
 
-			renderPage(w, r, 0, m.Name, ModelDetail(m, timeline))
+			renderPage(w, r, 0, m.Name, ModelDetail(m, timeline, r.URL.Query().Get("msg")))
 		}
 	}
 }
