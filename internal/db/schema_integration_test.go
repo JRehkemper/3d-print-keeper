@@ -35,7 +35,7 @@ const (
 func TestCoreSchema(t *testing.T) {
 	ctx := t.Context()
 	url := createTestDatabase(ctx, t, integrationURL())
-	wantVersion := migrationCount(t)
+	wantVersion := latestVersion(t)
 
 	version, err := db.MigrateUp(ctx, url)
 	if err != nil {
@@ -225,7 +225,7 @@ func TestCoreSchema(t *testing.T) {
 	})
 
 	t.Run("down reverts the core schema", func(t *testing.T) {
-		version, err := db.MigrateDown(ctx, url, wantVersion)
+		version, err := db.MigrateDown(ctx, url, migrationCount(t))
 		if err != nil {
 			t.Fatalf("integration: migrate down: %v", err)
 		}

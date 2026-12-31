@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -82,9 +83,45 @@ func createTestDatabase(ctx context.Context, t *testing.T, rawURL string) string
 	return testURL.String()
 }
 
-// migrationCount returns the number of migrations in the embedded source
-// (one *.up.sql per version) — the version a fully migrated database
-// reports. Deriving it here keeps the migration tests correct as
+// latestVersion returns the version a fully migrated database reports:
+// the highest version number in the embedded migration directory. It is
+// derived here — not counted from the files — so the migration tests stay
+// correct as migrations are appended (issue 002, then 003, …) *and* when
+// a version number is deliberately unused (0004 is reserved for the tags
+// migration, issue 009 / PR #49: two migrations sharing a version number
+// abort golang-migrate, gaps do not).
+func latestVersion(t *testing.T) int {
+	t.Helper()
+
+	entries, err := fs.ReadDir(migrations.FS, ".")
+	if err != nil {
+		t.Fatalf("integration: read embedded migrations: %v", err)
+	}
+
+	max := 0
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".up.sql") {
+			continue
+		}
+		// File names are NNNN_name.up.sql; the prefix is the version.
+		v, err := strconv.Atoi(strings.SplitN(e.Name(), "_", 2)[0])
+		if err != nil {
+			t.Fatalf("integration: parse version from %q: %v", e.Name(), err)
+		}
+		if v > max {
+			max = v
+		}
+	}
+	if max == 0 {
+		t.Fatal("integration: no migrations in the embedded source")
+	}
+	return max
+}
+
+// migrationCount returns the number of *.up.sql files in the embedded
+// source — the step count MigrateDown reverts in one call (golang-migrate
+// counts migrations, not version numbers; with the reserved 0004 gap the
+// two differ). Deriving it here keeps the migration tests correct as
 // migrations are appended (issue 002, then 003, …).
 func migrationCount(t *testing.T) int {
 	t.Helper()
@@ -114,7 +151,7 @@ func migrationCount(t *testing.T) int {
 func TestMigrationLifecycle(t *testing.T) {
 	ctx := t.Context()
 	url := createTestDatabase(ctx, t, integrationURL())
-	wantVersion := migrationCount(t)
+	wantVersion := latestVersion(t)
 
 	// tableExists reports whether the baseline table exists in the
 	// database under test.
@@ -173,7 +210,7 @@ func TestMigrationLifecycle(t *testing.T) {
 	})
 
 	t.Run("down reverts all migrations", func(t *testing.T) {
-		version, err := db.MigrateDown(ctx, url, wantVersion)
+		version, err := db.MigrateDown(ctx, url, migrationCount(t))
 		if err != nil {
 			t.Fatalf("MigrateDown: %v", err)
 		}
