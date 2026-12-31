@@ -13,6 +13,12 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /keeper ./cm
 FROM alpine:3.20
 RUN addgroup -S app && adduser -S -G app app
 COPY --from=build /keeper /usr/local/bin/keeper
+# The runtime user is non-root, but the compose stack mounts named volumes
+# at /data/blobs and /backups — which Docker creates root-owned when the
+# image does not. Pre-create the data directories owned by the runtime user:
+# a fresh named volume inherits the image directory's ownership, so blob
+# writes and backups work on the first `docker compose up` (issue 45).
+RUN mkdir -p /data/blobs /backups && chown -R app:app /data /backups
 USER app
 EXPOSE 8080
 ENTRYPOINT ["keeper"]

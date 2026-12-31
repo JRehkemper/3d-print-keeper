@@ -135,7 +135,7 @@ func TestUploadNewModel(t *testing.T) {
 		 WHERE m.name = 'Bracket' AND f.original_name = 'bracket.stl'`).Scan(&fileID); err != nil {
 		t.Fatalf("find file id: %v", err)
 	}
-	rec3 := get(t, h, "/files/"+strconv.FormatInt(fileID, 10)+"/download")
+	rec3 := get(t, h, "/api/v1/files/"+strconv.FormatInt(fileID, 10)+"/download")
 	if rec3.Code != http.StatusOK {
 		t.Fatalf("download status = %d, want 200", rec3.Code)
 	}

@@ -1,9 +1,12 @@
 // Package web provides the application's HTTP surface: server-rendered
-// pages (templ), static assets, and the health endpoint.
+// pages (templ), static assets, and the versioned machine-facing API
+// (health endpoint, file downloads).
 //
 // Conventions established here (issue 006): one file per page group, pages
 // render through the Page base layout via renderPage, and routing uses
 // net/http's Go 1.22 method+path patterns — no router framework (ADR 0006).
+// Machine-facing endpoints mount under /api/v1/ (ADR 0009); pages and
+// static assets stay unversioned.
 package web
 
 import (
@@ -26,7 +29,7 @@ import (
 //go:embed static
 var staticFS embed.FS
 
-// healthzBody is the fixed JSON payload returned by /healthz.
+// healthzBody is the fixed JSON payload returned by /api/v1/healthz.
 const healthzBody = `{"status":"ok"}`
 
 // Deps bundles the dependencies the HTTP handlers need (issue 007 onward):
@@ -46,7 +49,8 @@ type Deps struct {
 // Handler returns the application HTTP handler:
 //
 //   - GET /{$} renders the index page through the base layout;
-//   - GET /healthz reports liveness (kept from issue 001);
+//   - GET /api/v1/healthz reports liveness (kept from issue 001; the
+//     versioned prefix is ADR 0009);
 //   - GET /models and GET /models/ list the archive's models, paginated
 //     (?page=&size=) and sortable (?sort=name|updated) (issue 007);
 //   - GET /models/{id} renders a model's version timeline — newest first —
@@ -55,8 +59,8 @@ type Deps struct {
 //     creates the model from the uploaded files (issue 008);
 //   - GET /models/{id}/versions/new renders the add-a-version upload form
 //     and POST to it attaches the uploaded files to the model (issue 008);
-//   - GET /files/{id}/download streams a file's blob under its original
-//     filename (issue 007);
+//   - GET /api/v1/files/{id}/download streams a file's blob under its
+//     original filename (issue 007);
 //   - GET /people and GET /people/ list the people (name, email, notes,
 //     created) with a create form (issue 010);
 //   - GET /people/{id}/edit renders a person's edit form, POST to it to
@@ -73,7 +77,9 @@ type Deps struct {
 func Handler(deps Deps) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", handleIndex)
-	mux.HandleFunc("GET /healthz", handleHealthz)
+	// Machine-facing endpoints live under /api/v1/ (ADR 0009); the page
+	// and static routes below are the UI and stay unversioned.
+	mux.HandleFunc("GET /api/v1/healthz", handleHealthz)
 	// {$} matches "/models" and "/models/" exactly (the nav links point
 	// at the trailing-slash form); "/models/{id}" is the detail route and
 	// matches no other shape.
@@ -86,7 +92,7 @@ func Handler(deps Deps) http.Handler {
 	mux.HandleFunc("POST /models/new", handleModelNewSubmit(deps))
 	mux.HandleFunc("GET /models/{id}/versions/new", handleVersionUploadForm(deps))
 	mux.HandleFunc("POST /models/{id}/versions/new", handleVersionUploadSubmit(deps))
-	mux.HandleFunc("GET /files/{id}/download", handleFileDownload(deps))
+	mux.HandleFunc("GET /api/v1/files/{id}/download", handleFileDownload(deps))
 	// {$} matches "/people" and "/people/" exactly (the nav link points at
 	// the trailing-slash form); the /people/{id}/… routes are the more
 	// specific patterns and win for their shapes.

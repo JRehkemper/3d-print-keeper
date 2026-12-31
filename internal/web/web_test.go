@@ -130,16 +130,28 @@ func TestHealthz(t *testing.T) {
 	h := chromeHandler()
 
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/healthz", nil))
 
 	if rec.Code != http.StatusOK {
-		t.Errorf("GET /healthz status = %d, want %d", rec.Code, http.StatusOK)
+		t.Errorf("GET /api/v1/healthz status = %d, want %d", rec.Code, http.StatusOK)
 	}
 	if got := rec.Header().Get("Content-Type"); got != "application/json" {
 		t.Errorf("Content-Type = %q, want application/json", got)
 	}
 	if got := rec.Body.String(); got != `{"status":"ok"}` {
 		t.Errorf("body = %q, want %q", got, `{"status":"ok"}`)
+	}
+
+	// The unversioned path is gone (ADR 0009, clean break): it serves
+	// the 404 page like any other unknown route.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("GET /healthz status = %d, want %d", rec.Code, http.StatusNotFound)
+	}
+	if !strings.Contains(rec.Body.String(), "Page not found") {
+		t.Errorf("GET /healthz body missing the 404 page marker")
 	}
 }
 
