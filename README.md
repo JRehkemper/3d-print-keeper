@@ -1,45 +1,112 @@
 # 3D Print Keeper
 
-A self-hosted archive for everything related to my 3D printing: STL, G-code,
-slicer project files and all other 3D formats — versioned per model, richly
-searchable, with G-code metadata (printer, filament, print time/length),
+A self-hosted archive for everything related to 3D printing: STL, G-code,
+slicer project files and all other 3D formats — versioned per model,
+richly searchable, with G-code metadata (printer, filament, print time/length),
 people, tags, a print-request queue, and references to model sites like
 Thingiverse and Printables.
 
-## Status
+**Status: early development.** The foundation is in place — schema,
+content-addressed blob storage, the web scaffold, and a G-code parser —
+and features land issue by issue. The [issue tracker] is the source of
+truth for what is done and what is in flight; [ROADMAP.md] lists the
+milestones.
 
-**Foundation.** The skeleton, migration tooling, core schema, blob store,
-web scaffold, and G-code parser are in place; work proceeds issue by issue.
-Issues are tracked on GitHub (the source of truth — see `ROADMAP.md` for
-milestones and `docs/GUIDELINES.md` for the contract each change follows).
+## Quick start (Docker)
 
-## Planned stack
+The whole stack — app plus PostgreSQL 18 — runs with one command:
 
-- **Backend:** Go (stdlib-first), PostgreSQL
-- **Frontend:** Go templates (`templ`) + HTMX — server-rendered, no JS build step
-- **Deployment:** Docker Compose (app + Postgres)
-- **Storage:** files on disk in a content-addressed store; metadata in Postgres
+```sh
+docker compose up
+```
+
+That builds the app image, starts the database, and migrates the schema on
+startup. Then open <http://localhost:8080/>: today that serves the home
+page, the section navigation (Models, Search, Queue, and Tags are visible
+stubs until their issues land), and a health endpoint at
+`/healthz`.
+
+Notes for local use:
+
+- The database is published on `localhost:5432` (user/password
+  `keeper`/`keeper`, database `keeper`) so local tooling and the
+  integration tests can reach it.
+- Uploaded blobs and backups live in the `blobs` and `backups` Docker
+  volumes; the database in `pgdata`.
+- Set `POSTGRES_PASSWORD` in your environment to change the database
+  password (it defaults to `keeper`).
+
+## Manual setup
+
+Requirements: Go 1.27+ (see `go.mod`), PostgreSQL 18, and `make` for the
+development tasks.
+
+```sh
+go build -o keeper ./cmd/keeper
+
+export DATABASE_URL="postgres://keeper:keeper@localhost:5432/keeper?sslmode=disable"
+export LISTEN_ADDR=":8080"
+export DATA_DIR="./data"
+
+./keeper serve
+```
+
+Migrations run automatically on `serve` startup (ADR 0008). You can also
+manage the schema by hand:
+
+```sh
+./keeper migrate status     # report the current schema version
+./keeper migrate up         # apply all pending migrations
+./keeper migrate down 1     # revert the last migration
+```
+
+The `import` and `backup` subcommands are stubs until their issues land
+(005 and 018).
+
+## Configuration
+
+Configuration is env-only — there are no config files, and every setting
+is validated at startup with a clear error:
+
+| Variable | Required | Meaning |
+|---|---|---|
+| `DATABASE_URL` | yes | PostgreSQL connection URL |
+| `LISTEN_ADDR` | yes | HTTP listen address, `host:port` (an empty host means all interfaces) |
+| `DATA_DIR` | yes | data root: blobs and backups live under it |
+| `UPLOAD_MAX_BYTES` | no | upload size cap in bytes (default 512 MiB) |
+| `BACKUP_DIR` | no | backup output directory |
+
+## Contributing
+
+- **The contract:** [docs/GUIDELINES.md] defines how work happens here —
+  definition of done, Go and frontend conventions, migrations, dependency
+  policy, and testing. Read it before your first change.
+- **The work:** the [issue tracker] is the source of truth; [ROADMAP.md]
+  explains the milestones and the conventions (one issue = one branch =
+  one PR, claim an issue by commenting, owner review before merge).
+- **Decisions:** [docs/adr/] records the architecture decisions (ADR
+  0001–0008); read the relevant one before changing the stack, the data
+  model, or the pipelines. `docs/ARCHITECTURE.md` is the long-form
+  picture (stack, repo layout, data model, pipelines).
+- **The gate:** `make check` must pass for every change (templ generate,
+  fmt-check, vet, lint, unit tests, build; needs `golangci-lint` on your
+  `PATH`). Changes that touch the database also need `make
+  test-integration` (`docker compose up -d db` locally or set
+  `DATABASE_URL`); the tests create a scratch database per run and skip
+  with a clear message when no server is reachable.
 
 ## Documents
 
 | File | Purpose |
 |---|---|
-| `ROADMAP.md` | Phases, milestones, issue index |
-| `docs/ARCHITECTURE.md` | Stack, repo layout, data model, pipelines |
-| `docs/GUIDELINES.md` | How to work on this repo (agentic-engineering rules) |
-| `docs/adr/` | Architecture decision records |
-| [GitHub issues](https://github.com/JRehkemper/3d-print-keeper/issues) | Issue tracker — the spec and status for each unit of work |
+| [ROADMAP.md] | Phases, milestones, issue index |
+| [docs/ARCHITECTURE.md] | Stack, repo layout, data model, pipelines |
+| [docs/GUIDELINES.md] | How to work on this repo — the contract each change follows |
+| [docs/adr/] | Architecture decision records |
+| [issue tracker] | Issues — the spec and status for each unit of work |
 
-## Development
-
-- `make check` — templ generate, fmt-check, vet, lint, unit tests, build. The
-  gate for every change (needs `golangci-lint` on your `PATH`).
-- `make test-integration` — integration tests against a real Postgres
-  (`docker compose up -d db` locally or `DATABASE_URL`); they create a
-  scratch database per run and skip with a clear message when no server is
-  reachable.
-- `docker compose up` — app + Postgres 18 dev stack; the web scaffold
-  (issue 006: layout, nav, error pages) renders at `http://localhost:8080/`,
-  health endpoint at `http://localhost:8080/healthz`.
-- Config is env-only: `DATABASE_URL`, `LISTEN_ADDR`, `DATA_DIR`,
-  `UPLOAD_MAX_BYTES`, `BACKUP_DIR` — see `internal/config`.
+[issue tracker]: https://github.com/JRehkemper/3d-print-keeper/issues
+[ROADMAP.md]: ROADMAP.md
+[docs/GUIDELINES.md]: docs/GUIDELINES.md
+[docs/adr/]: docs/adr/
+[docs/ARCHITECTURE.md]: docs/ARCHITECTURE.md
