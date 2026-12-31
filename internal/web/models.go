@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
@@ -80,10 +82,10 @@ func parseModelsQuery(r *http.Request) (page, size int, sort string) {
 
 // handleModelDetail serves GET /models/{id}: the model's version timeline,
 // newest first, with each version's files and their download links (issue
-// 007), plus any ?msg= carried by a redirect — the upload forms (issue
-// 008) land here after a successful import. A non-numeric or missing id,
-// or a model that does not exist, gets the 404 page — never a 500 and
-// never a panic.
+// 007), the G-code files' extracted profiles (issue 013), plus any
+// ?msg= carried by a redirect — the upload forms (issue 008) land here
+// after a successful import. A non-numeric or missing id, or a model that
+// does not exist, gets the 404 page — never a 500 and never a panic.
 func handleModelDetail(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -103,7 +105,8 @@ func handleModelDetail(deps Deps) http.HandlerFunc {
 			// Files per version, one query per version: personal scale
 			// makes the N+1 irrelevant (the issue's note), and it keeps
 			// the query layer in simple primitives the write issues
-			// reuse.
+			// reuse. The same goes for the G-code profiles (issue 013):
+			// one lookup per G-code file, no join machinery.
 			versions, err := db.ListVersions(r.Context(), deps.Pool, id)
 			if err != nil {
 				slog.Error("web: list versions", "id", id, "error", err)
@@ -119,7 +122,28 @@ func handleModelDetail(deps Deps) http.HandlerFunc {
 					renderPage(w, r, http.StatusInternalServerError, "Models", InternalError())
 					return
 				}
-				timeline = append(timeline, versionTimeline{version: v, files: files})
+				views := make([]fileView, 0, len(files))
+				for _, f := range files {
+					view := fileView{File: f}
+					if f.Format == "gcode" {
+						// A missing profile is the normal "nothing was
+						// extracted" state, not an error; a failing
+						// query is, like every other query failure
+						// here, the 500 page.
+						p, err := db.GetGcodeProfile(r.Context(), deps.Pool, f.ID)
+						switch {
+						case errors.Is(err, pgx.ErrNoRows):
+						case err != nil:
+							slog.Error("web: get gcode profile", "file", f.ID, "error", err)
+							renderPage(w, r, http.StatusInternalServerError, "Models", InternalError())
+							return
+						default:
+							view.profile = p
+						}
+					}
+					views = append(views, view)
+				}
+				timeline = append(timeline, versionTimeline{version: v, files: views})
 			}
 
 			renderPage(w, r, 0, m.Name, ModelDetail(m, timeline, r.URL.Query().Get("msg")))
@@ -130,7 +154,17 @@ func handleModelDetail(deps Deps) http.HandlerFunc {
 // versionTimeline pairs a version with its files for the detail page.
 type versionTimeline struct {
 	version db.ModelVersion
-	files   []db.File
+	files   []fileView
+}
+
+// fileView pairs a file with its G-code profile (issue 013) for the
+// detail page. profile is nil for every non-G-code file and for G-code
+// files whose extraction stored nothing — the template renders the
+// difference plainly. Embedding db.File keeps the promoted fields
+// (ID, Format, Size, …) readable in the template.
+type fileView struct {
+	db.File
+	profile *db.GcodeProfile
 }
 
 // modelURL builds the detail-page URL of model id.
@@ -161,4 +195,76 @@ func humanSize(n int64) string {
 		return strconv.FormatInt(n, 10) + " " + units[0]
 	}
 	return fmt.Sprintf("%.1f %s", value, units[i])
+}
+
+// gcodeProfileLine renders one file's G-code profile as a single labeled
+// line for the detail page (issue 013): "Slicer: PrusaSlicer 2.8.1 ·
+// Printer: MK4S · Material: PLA · …". Fields the slicer did not expose —
+// NULL columns — render as "—", marking them clearly as unknown rather
+// than leaving blanks. A nil profile says so plainly: extraction ran and
+// stored nothing worth a row (or never ran).
+func gcodeProfileLine(p *db.GcodeProfile) string {
+	if p == nil {
+		return "No G-code profile extracted from this file's header."
+	}
+
+	// The slicer's name and version are one fact split over two columns.
+	slicer := "—"
+	if p.Slicer != nil {
+		slicer = *p.Slicer
+		if p.SlicerVersion != nil {
+			slicer += " " + *p.SlicerVersion
+		}
+	}
+
+	return strings.Join([]string{
+		"Slicer: " + slicer,
+		"Printer: " + optStr(p.Printer),
+		"Material: " + optStr(p.Filament),
+		"Nozzle: " + optMM(p.NozzleDiameterMM),
+		"Layer height: " + optMM(p.LayerHeightMM),
+		"Est. time: " + optDuration(p.EstPrintTime),
+		"Filament length: " + optLen(p.FilamentLengthMM),
+		"Layers: " + optInt(p.LayerCount),
+		"Source: " + p.Source,
+	}, " · ")
+}
+
+// The opt* helpers render a profile's nullable columns for display:
+// "—" for NULL (the slicer did not expose the field), the value with
+// its unit otherwise.
+
+func optStr(s *string) string {
+	if s == nil {
+		return "—"
+	}
+	return *s
+}
+
+func optMM(f *float64) string {
+	if f == nil {
+		return "—"
+	}
+	return strconv.FormatFloat(*f, 'g', -1, 64) + " mm"
+}
+
+func optDuration(d *time.Duration) string {
+	if d == nil {
+		return "—"
+	}
+	return d.String()
+}
+
+func optLen(n *int64) string {
+	if n == nil {
+		return "—"
+	}
+	return strconv.FormatInt(*n, 10) + " mm"
+}
+
+func optInt(n *int) string {
+	if n == nil {
+		return "—"
+	}
+	return strconv.Itoa(*n)
 }

@@ -54,7 +54,8 @@ type Deps struct {
 //   - GET /models and GET /models/ list the archive's models, paginated
 //     (?page=&size=) and sortable (?sort=name|updated) (issue 007);
 //   - GET /models/{id} renders a model's version timeline — newest first —
-//     with each version's files and their download links (issue 007);
+//     with each version's files and their download links (issue 007), and
+//     the G-code files' extracted profiles (issue 013);
 //   - GET /models/new renders the new-model upload form and POST to it
 //     creates the model from the uploaded files (issue 008);
 //   - GET /models/{id}/versions/new renders the add-a-version upload form

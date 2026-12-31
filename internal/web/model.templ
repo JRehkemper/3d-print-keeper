@@ -4,10 +4,11 @@ import "github.com/jrehkemper/3d-print-keeper/internal/db"
 
 // ModelDetail is the model detail page (GET /models/{id}, issue 007): the
 // model's version timeline — newest first — with each version's label,
-// notes, and files (original name, format, size, download link), plus any
-// ?msg= carried by a redirect (the upload forms, issue 008, land here
-// after a successful import). Absent fields render as clear placeholders
-// rather than blank confusion.
+// notes, and files (original name, format, size, download link), the
+// G-code files' extracted profiles (issue 013), plus any ?msg= carried by
+// a redirect (the upload forms, issue 008, land here after a successful
+// import). Absent fields render as clear placeholders rather than blank
+// confusion.
 templ ModelDetail(m db.Model, timeline []versionTimeline, msg string) {
 	<h2>{ m.Name }</h2>
 	if msg != "" {
@@ -45,6 +46,12 @@ templ ModelDetail(m db.Model, timeline []versionTimeline, msg string) {
 							<a href={ fileDownloadURL(f.ID) }>{ f.OriginalName }</a>
 							{ f.Format } · { humanSize(f.Size) }
 						</p>
+						if f.Format == "gcode" {
+							// The file's extracted profile (issue 013),
+							// or a plain note that none was extracted —
+							// NULL fields render as "—" on the line.
+							<p class="gcode-profile">{ gcodeProfileLine(f.profile) }</p>
+						}
 					}
 				}
 			</section>
