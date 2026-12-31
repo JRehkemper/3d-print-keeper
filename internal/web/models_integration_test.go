@@ -96,7 +96,9 @@ func TestModelsListPage(t *testing.T) {
 		if !strings.Contains(body, "Page 1 of 2") {
 			t.Errorf("page 1 lacks the pagination line: %s", body)
 		}
-		if !strings.Contains(body, "from-thingiverse") || !strings.Contains(body, "thingiverse") {
+		// The badge capitalizes the stored site name (issue 017);
+		// the model's own name stays lowercase.
+		if !strings.Contains(body, "from-thingiverse") || !strings.Contains(body, "Thingiverse") {
 			t.Errorf("source badge missing: %s", body)
 		}
 	})

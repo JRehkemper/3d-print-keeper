@@ -62,6 +62,8 @@ type Deps struct {
 //     creates the model from the uploaded files (issue 008);
 //   - GET /models/{id}/versions/new renders the add-a-version upload form
 //     and POST to it attaches the uploaded files to the model (issue 008);
+//   - POST /models/{id}/source saves or clears a model's source reference
+//     (issue 017 — the form lives on the detail page);
 //   - GET /tags and GET /tags/ list the tags with their usage counts and
 //     a create form; POST /tags/new creates one (issue 009);
 //   - POST /models/{id}/tags/assign and POST /models/{id}/tags/remove
@@ -99,6 +101,9 @@ func Handler(deps Deps) http.Handler {
 	mux.HandleFunc("POST /models/new", handleModelNewSubmit(deps))
 	mux.HandleFunc("GET /models/{id}/versions/new", handleVersionUploadForm(deps))
 	mux.HandleFunc("POST /models/{id}/versions/new", handleVersionUploadSubmit(deps))
+	// The source reference form (issue 017): the detail page's Source
+	// section posts here to save or clear the model's source link.
+	mux.HandleFunc("POST /models/{id}/source", handleSourceSave(deps))
 	mux.HandleFunc("GET /api/v1/files/{id}/download", handleFileDownload(deps))
 	// {$} matches "/people" and "/people/" exactly (the nav link points at
 	// the trailing-slash form); the /people/{id}/… routes are the more
