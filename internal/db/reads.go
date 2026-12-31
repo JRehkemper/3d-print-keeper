@@ -138,6 +138,20 @@ func GetModel(ctx context.Context, pool *pgxpool.Pool, id int64) (Model, error) 
 	return m, nil
 }
 
+// LookupModelByName returns the id of the model named name. model.name
+// is not unique, so when several models share a name the oldest one
+// (smallest id) wins — deterministically, which is what issue 42's
+// slice automation needs. A missing name yields a wrapped
+// pgx.ErrNoRows.
+func LookupModelByName(ctx context.Context, pool *pgxpool.Pool, name string) (int64, error) {
+	var id int64
+	err := pool.QueryRow(ctx, `SELECT id FROM model WHERE name = $1 ORDER BY id ASC LIMIT 1`, name).Scan(&id)
+	if err != nil {
+		return 0, fmt.Errorf("db: look up model %q: %w", name, err)
+	}
+	return id, nil
+}
+
 // ListVersions returns the versions of model modelID, newest first
 // (version_no DESC — the UNIQUE (model_id, version_no) index serves the
 // sort, ARCHITECTURE §4). A model without versions yields no rows and no
