@@ -59,7 +59,9 @@ func Backup(ctx context.Context, databaseURL, blobRoot, dir string) (dumpPath, a
 	dumpPath = filepath.Join(dir, dumpName)
 	archivePath = filepath.Join(dir, archiveName)
 
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	// 0750, not 0755 (gosec G301): single-tenant deployment — the
+	// runtime user owns the backup tree; "other" needs no access.
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return "", "", fmt.Errorf("backup: create backup directory %s: %w", dir, err)
 	}
 
@@ -166,7 +168,7 @@ func pgDump(ctx context.Context, databaseURL, path string) error {
 	if err != nil {
 		return fmt.Errorf("backup: pg_dump not found in PATH (install the PostgreSQL 18 client — the app image ships it): %w", err)
 	}
-	cmd := exec.CommandContext(ctx, bin, "--clean", "--if-exists", "--no-password", "--file", path, databaseURL)
+	cmd := exec.CommandContext(ctx, bin, "--clean", "--if-exists", "--no-password", "--file", path, databaseURL) // #nosec G204 -- bin is a fixed client name resolved via exec.LookPath; the args are fixed flags plus operator-configured path/URL; no shell is involved
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("backup: pg_dump: %w: %s", err, tailLines(string(out)))
@@ -183,7 +185,7 @@ func psql(ctx context.Context, databaseURL, dumpPath string) error {
 	if err != nil {
 		return fmt.Errorf("backup: psql not found in PATH (install the PostgreSQL 18 client — the app image ships it): %w", err)
 	}
-	cmd := exec.CommandContext(ctx, bin, "-w", "-v", "ON_ERROR_STOP=1", "-f", dumpPath, databaseURL)
+	cmd := exec.CommandContext(ctx, bin, "-w", "-v", "ON_ERROR_STOP=1", "-f", dumpPath, databaseURL) // #nosec G204 -- bin is a fixed client name resolved via exec.LookPath; the args are fixed flags plus operator-configured path/URL; no shell is involved
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("backup: psql: %w: %s", err, tailLines(string(out)))
@@ -196,7 +198,7 @@ func psql(ctx context.Context, databaseURL, dumpPath string) error {
 // layout untarBlobs unpacks. A store without a blobs directory (fresh
 // install) yields an empty archive: there is nothing to back up yet.
 func tarBlobs(blobRoot, path string) error {
-	f, err := os.Create(path)
+	f, err := os.Create(path) // #nosec G304 -- path is the operator's backup dir joined with a timestamped name (backupNames); no user-controlled component
 	if err != nil {
 		return fmt.Errorf("backup: create blob archive %s: %w", path, err)
 	}
@@ -244,7 +246,7 @@ func tarBlobs(blobRoot, path string) error {
 		if hdr.Typeflag != tar.TypeReg {
 			return nil
 		}
-		src, err := os.Open(p)
+		src, err := os.Open(p) // #nosec G122,G304 -- p is a path inside this command's own blob store (single-tenant DATA_DIR, content-addressed names); os.Root confinement is a candidate hardening, not a threat model here
 		if err != nil {
 			return err
 		}
@@ -288,10 +290,11 @@ func tarBlobs(blobRoot, path string) error {
 // ".." segments are refused — restore treats the archive as untrusted
 // input even though only keeper backup writes it), and entries that are
 // not regular files or directories are refused. Files land 0600 and
-// directories 0755 — the blob store's on-disk convention (ADR 0002),
-// so restored blobs are indistinguishable from stored ones.
+// directories 0750 — matching the blob store's on-disk convention
+// (single-tenant: the runtime user owns the tree), so restored blobs
+// are indistinguishable from stored ones.
 func untarBlobs(blobRoot, path string) error {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- path comes from --from DIR plus the newest pair's timestamped names; operator-managed backup storage
 	if err != nil {
 		return fmt.Errorf("backup: open blob archive %s: %w", path, err)
 	}
@@ -322,18 +325,18 @@ func untarBlobs(blobRoot, path string) error {
 
 		switch hdr.Typeflag {
 		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0o755); err != nil {
+			if err := os.MkdirAll(target, 0o750); err != nil {
 				return fmt.Errorf("backup: create directory %s: %w", target, err)
 			}
 		case tar.TypeReg:
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
 				return fmt.Errorf("backup: create directory %s: %w", filepath.Dir(target), err)
 			}
-			out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+			out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600) // #nosec G304 -- target passed safeJoin's tar-slip check (absolute names and ".." segments refused); the archive is operator-managed input restored behind --confirm
 			if err != nil {
 				return fmt.Errorf("backup: write blob %s: %w", target, err)
 			}
-			if _, err := io.Copy(out, tr); err != nil {
+			if _, err := io.Copy(out, tr); err != nil { // #nosec G110 -- the archive is operator-managed backup input (restore requires --confirm); the tar reader bounds each entry to its declared size
 				_ = out.Close()
 				return fmt.Errorf("backup: write blob %s: %w", target, err)
 			}

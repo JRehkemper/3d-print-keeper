@@ -471,7 +471,7 @@ func parseRestoreArgs(args []string) (string, bool, error) {
 
 // fileSize returns the size in bytes of the file at path.
 func fileSize(path string) (int64, error) {
-	info, err := os.Stat(path)
+	info, err := os.Stat(path) // #nosec G703 -- path is a timestamped pair name under the operator's backup dir, written by this very run
 	if err != nil {
 		return 0, err
 	}
