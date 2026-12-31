@@ -23,8 +23,9 @@ docker compose up
 That builds the app image, starts the database, and migrates the schema on
 startup. Then open <http://localhost:8080/>: today that serves the home
 page, the model pages (`/models/`, `/models/{id}`) and the people pages
-(`/people/`), the section navigation (Search, Queue, and Tags are visible
-stubs until their issues land), and a health endpoint at `/healthz`.
+(`/people/`), the tag list (`/tags/`) with the model list's `?tag=`
+filter, the section navigation (Search and Queue are visible stubs until
+their issues land), and a health endpoint at `/healthz`.
 
 Notes for local use:
 
