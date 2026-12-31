@@ -81,6 +81,15 @@ The `backup` subcommand is a stub until issue 018 lands.
   adds a version) archive files through the browser, reusing the same
   ingest pipeline as the CLI.
 - `keeper migrate up | down [N] | status` — manual migration tooling.
+- `keeper client [--port N] [--dir DIR]` — the localhost download helper
+  (issue 40): a small server on 127.0.0.1 (default port 7788; never
+  0.0.0.0) that fetches a URL — typically the server's
+  `/api/v1/files/{id}/download` — and saves it under `DIR` (default
+  `$HOME/Downloads`, overridable via `KEEPER_CLIENT_DIR`), so files land
+  directly in, say, a slicer's inbox instead of the browser's download
+  folder. `POST /download` takes the source as JSON `{"url": ...}` or
+  form `url=...` and answers `{"status": "ok", "path": ...}`. No
+  database involved; `KEEPER_CLIENT_PORT` overrides the port.
 
 ## Configuration
 

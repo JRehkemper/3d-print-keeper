@@ -9,9 +9,10 @@ import (
 
 // TestRunSubcommandDispatch checks the subcommand router, including the
 // error paths of the migrate subcommand (issue 002: bad/missing
-// DATABASE_URL, unknown direction, invalid step count) and the argument
-// handling of import (issue 005). None of these cases needs a running
-// database: every one of them fails before a connection is attempted.
+// DATABASE_URL, unknown direction, invalid step count), the argument
+// handling of import (issue 005), and the argument handling of the
+// client (issue 40). None of these cases needs a running database or
+// starts a server: every one of them fails before either is touched.
 func TestRunSubcommandDispatch(t *testing.T) {
 	// A real sample file for the import cases that get past argument
 	// parsing; none of them reaches the database.
@@ -135,6 +136,21 @@ func TestRunSubcommandDispatch(t *testing.T) {
 			wantErr: "keeper backup: not implemented yet",
 		},
 		{
+			name:    "client with invalid port",
+			args:    []string{"client", "--port", "0"},
+			wantErr: "port must be between 1 and 65535",
+		},
+		{
+			name:    "client --port without value",
+			args:    []string{"client", "--port"},
+			wantErr: "--port needs a port number",
+		},
+		{
+			name:    "client with unexpected argument",
+			args:    []string{"client", "extra"},
+			wantErr: "unexpected argument",
+		},
+		{
 			name:    "unknown subcommand",
 			args:    []string{"bogus"},
 			wantErr: `unknown subcommand "bogus"`,
@@ -146,6 +162,8 @@ func TestRunSubcommandDispatch(t *testing.T) {
 			// Start from a clean slate so a DATABASE_URL exported in the
 			// developer's shell cannot change the outcome.
 			t.Setenv("DATABASE_URL", "")
+			t.Setenv("KEEPER_CLIENT_PORT", "")
+			t.Setenv("KEEPER_CLIENT_DIR", "")
 			for key, value := range tt.env {
 				t.Setenv(key, value)
 			}
