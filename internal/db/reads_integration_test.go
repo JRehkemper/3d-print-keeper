@@ -1,0 +1,239 @@
+//go:build integration
+
+package db
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// seedModel adds model name with versions versions, each carrying one
+// file with placeholder content, and returns the model's id. It is the
+// workhorse for the read tests below: one call builds a model the read
+// queries can see.
+func seedModel(ctx context.Context, t *testing.T, d *TestDB, name string, versions int) int64 {
+	t.Helper()
+	id := d.SeedModel(ctx, t, name)
+	for i := 1; i <= versions; i++ {
+		vid := d.SeedVersion(ctx, t, id, i, "")
+		d.SeedFile(ctx, t, vid, name+"-v"+strconv.Itoa(i)+".gcode", "gcode", "content of v"+strconv.Itoa(i))
+	}
+	return id
+}
+
+// TestListModels covers the model list (issue 007): pagination, sorting,
+// and the total.
+func TestListModels(t *testing.T) {
+	ctx := t.Context()
+	d := NewTestDB(ctx, t, "")
+
+	// Four models inserted in this order: delta, alpha, gamma, beta.
+	// Their ids are 1..4 in insertion order and their updated_at
+	// values are insertion-ordered (the inserts run back to back, so
+	// equal timestamps are possible — the id tie-break then decides).
+	for _, name := range []string{"delta", "alpha", "gamma", "beta"} {
+		seedModel(ctx, t, d, name, 1)
+	}
+
+	t.Run("first page by name", func(t *testing.T) {
+		models, total := mustListModels(ctx, t, d.Pool, 1, 3, "name")
+		if total != 4 {
+			t.Fatalf("total = %d, want 4", total)
+		}
+		if len(models) != 3 {
+			t.Fatalf("page size = %d, want 3", len(models))
+		}
+		if got := names(models); strings.Join(got, ",") != "alpha,beta,delta" {
+			t.Errorf("page = %v, want alpha, beta, delta", got)
+		}
+	})
+
+	t.Run("second page", func(t *testing.T) {
+		models, total := mustListModels(ctx, t, d.Pool, 2, 3, "name")
+		if total != 4 {
+			t.Fatalf("total = %d, want 4", total)
+		}
+		if len(models) != 1 || models[0].Name != "gamma" {
+			t.Errorf("page 2 = %v, want gamma", names(models))
+		}
+	})
+
+	t.Run("page beyond the last", func(t *testing.T) {
+		models, total := mustListModels(ctx, t, d.Pool, 99, 3, "name")
+		if len(models) != 0 {
+			t.Errorf("page 99 = %v, want empty", names(models))
+		}
+		if total != 4 {
+			t.Errorf("total = %d, want 4 (the count stays honest beyond the last page)", total)
+		}
+	})
+
+	t.Run("sort by updated", func(t *testing.T) {
+		// Updated-descending, id tie-break DESC: beta (4th), gamma
+		// (3rd), alpha (2nd), delta (1st) — the same order whether the
+		// timestamps differ or tie.
+		models, _ := mustListModels(ctx, t, d.Pool, 1, 10, "updated")
+		if got := names(models); strings.Join(got, ",") != "beta,gamma,alpha,delta" {
+			t.Errorf("updated sort = %v, want beta, gamma, alpha, delta", got)
+		}
+	})
+
+	t.Run("counts", func(t *testing.T) {
+		// A model with 3 versions (one file each) reports its counts.
+		id := seedModel(ctx, t, d, "epsilon", 3)
+		m, err := GetModel(ctx, d.Pool, id)
+		if err != nil {
+			t.Fatalf("GetModel: %v", err)
+		}
+		if m.VersionCount != 3 || m.FileCount != 3 {
+			t.Errorf("epsilon: versions=%d files=%d, want 3/3", m.VersionCount, m.FileCount)
+		}
+	})
+}
+
+// mustListModels runs ListModels and fails the test on error.
+func mustListModels(ctx context.Context, t *testing.T, pool *pgxpool.Pool, page, size int, sort string) ([]Model, int) {
+	t.Helper()
+	models, total, err := ListModels(ctx, pool, page, size, sort)
+	if err != nil {
+		t.Fatalf("ListModels(page=%d, size=%d, sort=%s): %v", page, size, sort, err)
+	}
+	return models, total
+}
+
+// names extracts the model names for readable failures.
+func names(models []Model) []string {
+	out := make([]string, len(models))
+	for i := range models {
+		out[i] = models[i].Name
+	}
+	return out
+}
+
+// TestGetModel covers the single-model read (issue 007), including the
+// missing-row error and the counts.
+func TestGetModel(t *testing.T) {
+	ctx := t.Context()
+	d := NewTestDB(ctx, t, "")
+
+	id := seedModel(ctx, t, d, "bracket", 2)
+
+	m, err := GetModel(ctx, d.Pool, id)
+	if err != nil {
+		t.Fatalf("GetModel(%d): %v", id, err)
+	}
+	if m.Name != "bracket" {
+		t.Errorf("name = %q, want bracket", m.Name)
+	}
+	if m.VersionCount != 2 || m.FileCount != 2 {
+		t.Errorf("counts = %d/%d, want 2/2", m.VersionCount, m.FileCount)
+	}
+	if m.Description != nil || m.SourceSite != nil || m.SourceURL != nil {
+		t.Errorf("optional fields set for a plain model: %+v", m)
+	}
+
+	// A missing id yields a wrapped pgx.ErrNoRows — the web layer maps
+	// that to 404.
+	_, err = GetModel(ctx, d.Pool, 999999)
+	if !errors.Is(err, pgx.ErrNoRows) {
+		t.Errorf("GetModel(999999) error = %v, want pgx.ErrNoRows", err)
+	}
+}
+
+// TestListVersions covers the timeline read (issue 007): newest first,
+// labels carried through, empty models fine.
+func TestListVersions(t *testing.T) {
+	ctx := t.Context()
+	d := NewTestDB(ctx, t, "")
+
+	id := d.SeedModel(ctx, t, "spool")
+	d.SeedVersion(ctx, t, id, 1, "first try")
+	d.SeedVersion(ctx, t, id, 2, "")
+	d.SeedVersion(ctx, t, id, 3, "final")
+
+	versions, err := ListVersions(ctx, d.Pool, id)
+	if err != nil {
+		t.Fatalf("ListVersions: %v", err)
+	}
+	if len(versions) != 3 {
+		t.Fatalf("len = %d, want 3", len(versions))
+	}
+	// Newest first: 3, 2, 1.
+	if versions[0].VersionNo != 3 || versions[1].VersionNo != 2 || versions[2].VersionNo != 1 {
+		t.Errorf("order = %d,%d,%d, want 3,2,1", versions[0].VersionNo, versions[1].VersionNo, versions[2].VersionNo)
+	}
+	if versions[0].Label == nil || *versions[0].Label != "final" {
+		t.Errorf("version 3 label = %v, want final", versions[0].Label)
+	}
+	if versions[1].Label != nil {
+		t.Errorf("unlabeled version 2 label = %v, want nil", versions[1].Label)
+	}
+
+	// A model without versions yields no rows, no error.
+	empty := d.SeedModel(ctx, t, "empty")
+	none, err := ListVersions(ctx, d.Pool, empty)
+	if err != nil {
+		t.Fatalf("ListVersions(empty): %v", err)
+	}
+	if len(none) != 0 {
+		t.Errorf("empty model has %d versions, want 0", len(none))
+	}
+}
+
+// TestListFilesAndDownloadRow covers the file reads (issue 007): the
+// per-version listing and the download row (blob hash, name, format,
+// size).
+func TestListFilesAndDownloadRow(t *testing.T) {
+	ctx := t.Context()
+	d := NewTestDB(ctx, t, "")
+
+	id := d.SeedModel(ctx, t, "gear")
+	vid := d.SeedVersion(ctx, t, id, 1, "")
+
+	fileID, sha := d.SeedFile(ctx, t, vid, "gear.gcode", "gcode", "G1 X10 Y10\n")
+
+	files, err := ListFiles(ctx, d.Pool, vid)
+	if err != nil {
+		t.Fatalf("ListFiles: %v", err)
+	}
+	if len(files) != 1 {
+		t.Fatalf("len = %d, want 1", len(files))
+	}
+	f := files[0]
+	if f.ID != fileID || f.VersionID != vid || f.BlobSHA256 != sha {
+		t.Errorf("file row = %+v, want id %d version %d sha %s", f, fileID, vid, sha)
+	}
+	if f.OriginalName != "gear.gcode" || f.Format != "gcode" || f.Size != int64(len("G1 X10 Y10\n")) {
+		t.Errorf("file fields = %+v", f)
+	}
+
+	// The download row carries the same data; a missing id yields
+	// pgx.ErrNoRows (→ 404).
+	got, err := GetFile(ctx, d.Pool, fileID)
+	if err != nil {
+		t.Fatalf("GetFile(%d): %v", fileID, err)
+	}
+	if got != f {
+		t.Errorf("GetFile = %+v, ListFiles row = %+v — the two reads disagree", got, f)
+	}
+	_, err = GetFile(ctx, d.Pool, 999999)
+	if !errors.Is(err, pgx.ErrNoRows) {
+		t.Errorf("GetFile(999999) error = %v, want pgx.ErrNoRows", err)
+	}
+
+	// A version without files lists none.
+	emptyV := d.SeedVersion(ctx, t, id, 2, "")
+	none, err := ListFiles(ctx, d.Pool, emptyV)
+	if err != nil {
+		t.Fatalf("ListFiles(empty version): %v", err)
+	}
+	if len(none) != 0 {
+		t.Errorf("empty version has %d files, want 0", len(none))
+	}
+}
