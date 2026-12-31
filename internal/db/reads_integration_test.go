@@ -97,10 +97,12 @@ func TestListModels(t *testing.T) {
 	})
 }
 
-// mustListModels runs ListModels and fails the test on error.
+// mustListModels runs ListModels and fails the test on error. The tag
+// filter (issue 009) is exercised by tags_integration_test.go; these
+// tests list unfiltered.
 func mustListModels(ctx context.Context, t *testing.T, pool *pgxpool.Pool, page, size int, sort string) ([]Model, int) {
 	t.Helper()
-	models, total, err := ListModels(ctx, pool, page, size, sort)
+	models, total, err := ListModels(ctx, pool, page, size, sort, "")
 	if err != nil {
 		t.Fatalf("ListModels(page=%d, size=%d, sort=%s): %v", page, size, sort, err)
 	}

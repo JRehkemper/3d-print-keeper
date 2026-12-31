@@ -10,8 +10,8 @@ import "github.com/a-h/templ"
 import templruntime "github.com/a-h/templ/runtime"
 
 // Index is the home page (GET /): a short introduction to the archive.
-// The model list and detail pages (issue 007) link from the nav; Search,
-// Queue, and Tags arrive with their issues.
+// The model list and detail pages (issue 007) and the tag list (issue
+// 009) link from the nav; Search and Queue arrive with their issues.
 func Index() templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -29,7 +29,7 @@ func Index() templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<h2>Welcome</h2><p>3D Print Keeper archives everything related to 3D printing — STL, G-code, slicer projects — versioned per model, searchable, with G-code metadata (printer, filament, print time).</p><p>Browse the archive under Models; the Search, Queue, and Tags sections fill in over the next issues — until then their links lead to the 404 page.</p>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<h2>Welcome</h2><p>3D Print Keeper archives everything related to 3D printing — STL, G-code, slicer projects — versioned per model, searchable, with G-code metadata (printer, filament, print time).</p><p>Browse the archive under Models; Tags lists the tags and filters models by them. The Search and Queue sections fill in over the next issues — until then their links lead to the 404 page.</p>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

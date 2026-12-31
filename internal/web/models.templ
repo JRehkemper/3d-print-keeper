@@ -5,27 +5,39 @@ import "github.com/jrehkemper/3d-print-keeper/internal/db"
 // ModelsList is the model list page (GET /models, issue 007): one row per
 // model — name (linking to its detail page), version and file counts, and
 // a source badge when the model has one — plus a link to the new-model
-// upload form (issue 008), pagination, and sort links. Sort links reset to
-// page 1 (see modelsPageURL); the active sort is marked. Server-rendered
-// HTML, no JS needed (GUIDELINES: frontend).
-templ ModelsList(models []db.Model, page, pages int, sort string) {
+// upload form (issue 008), pagination, and sort links. The ?tag= filter
+// (issue 009) narrows the list; the filter indicator and every
+// pagination/sort link carry it. Sort links reset to page 1 (see
+// modelsPageURL); the active sort is marked. Server-rendered HTML, no JS
+// needed (GUIDELINES: frontend).
+templ ModelsList(models []db.Model, page, pages int, sort string, tag string) {
 	<h2>Models</h2>
 	<p>
 		Sort by
 		if sort == sortName {
-			<strong><a href={ modelsPageURL(1, sortName) }>name</a></strong>
+			<strong><a href={ modelsPageURL(1, sortName, tag) }>name</a></strong>
 		} else {
-			<a href={ modelsPageURL(1, sortName) }>name</a>
+			<a href={ modelsPageURL(1, sortName, tag) }>name</a>
 		}
 		·
 		if sort == sortUpdated {
-			<strong><a href={ modelsPageURL(1, sortUpdated) }>updated</a></strong>
+			<strong><a href={ modelsPageURL(1, sortUpdated, tag) }>updated</a></strong>
 		} else {
-			<a href={ modelsPageURL(1, sortUpdated) }>updated</a>
+			<a href={ modelsPageURL(1, sortUpdated, tag) }>updated</a>
 		}
 	</p>
+	if tag != "" {
+		<p>
+			Filtered by tag <a href={ modelsTagURL(tag) }>{ tag }</a> ·
+			<a href="/models/">clear filter</a>
+		</p>
+	}
 	if len(models) == 0 {
-		<p>No models yet — <a href="/models/new">upload one</a> or import one with <code>keeper import</code>.</p>
+		if tag != "" {
+			<p>No models carry the tag { tag }.</p>
+		} else {
+			<p>No models yet — <a href="/models/new">upload one</a> or import one with <code>keeper import</code>.</p>
+		}
 	} else {
 		<p><a href="/models/new">New model</a></p>
 		<table>
@@ -55,10 +67,10 @@ templ ModelsList(models []db.Model, page, pages int, sort string) {
 		<p>
 			Page { page } of { pages }
 			if page > 1 {
-				<a href={ modelsPageURL(page-1, sort) }>Previous</a>
+				<a href={ modelsPageURL(page-1, sort, tag) }>Previous</a>
 			}
 			if page < pages {
-				<a href={ modelsPageURL(page+1, sort) }>Next</a>
+				<a href={ modelsPageURL(page+1, sort, tag) }>Next</a>
 			}
 		</p>
 	}

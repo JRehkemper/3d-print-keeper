@@ -24,12 +24,13 @@ That builds the app image, starts the database, and migrates the schema on
 startup. Then open <http://localhost:8080/>: today that serves the home
 page, the model pages (`/models/`, `/models/{id}`) with their upload forms
 (`/models/new`, `/models/{id}/versions/new`), the people pages
-(`/people/`), the section navigation (Search, Queue, and Tags are visible
-stubs until their issues land), and a health endpoint at
-`/api/v1/healthz` (machine-facing endpoints are versioned under
-`/api/v1/`, ADR 0009). G-code imports also extract the slicer's header
-metadata — printer, filament, nozzle, layer height, estimated time — and
-the model detail page shows it per file, with unknown fields marked.
+(`/people/`), the tag list (`/tags/`) with the model list's `?tag=`
+filter, the section navigation (Search and Queue are visible stubs until
+their issues land), and a health endpoint at `/api/v1/healthz`
+(machine-facing endpoints are versioned under `/api/v1/`, ADR 0009). G-code
+imports also extract the slicer's header metadata — printer, filament,
+nozzle, layer height, estimated time — and the model detail page shows it
+per file, with unknown fields marked.
 
 Notes for local use:
 

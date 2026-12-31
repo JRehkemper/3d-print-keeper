@@ -151,12 +151,20 @@ func TestHumanSize(t *testing.T) {
 	}
 }
 
-// TestPageURLs checks the URL builders the templates use (issue 007).
+// TestPageURLs checks the URL builders the templates use (issue 007):
+// the detail URL and the list URL, which carries the tag filter (issue
+// 009) so pagination and the sort links keep it.
 func TestPageURLs(t *testing.T) {
 	if got := modelURL(42); got != "/models/42" {
 		t.Errorf("modelURL(42) = %q, want /models/42", got)
 	}
-	if got := modelsPageURL(3, sortUpdated); got != "/models/?page=3&sort=updated" {
-		t.Errorf("modelsPageURL(3, updated) = %q, want /models/?page=3&sort=updated", got)
+	if got := modelsPageURL(3, sortUpdated, ""); got != "/models/?page=3&sort=updated" {
+		t.Errorf("modelsPageURL(3, updated, no tag) = %q, want /models/?page=3&sort=updated", got)
+	}
+	if got := modelsPageURL(3, sortName, "shelf"); got != "/models/?page=3&sort=name&tag=shelf" {
+		t.Errorf("modelsPageURL(3, name, shelf) = %q, want /models/?page=3&sort=name&tag=shelf", got)
+	}
+	if got := modelsPageURL(2, sortUpdated, "print shelf"); got != "/models/?page=2&sort=updated&tag=print+shelf" {
+		t.Errorf("modelsPageURL(2, updated, multi-word tag) = %q, want the escaped tag", got)
 	}
 }
