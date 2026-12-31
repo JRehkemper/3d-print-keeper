@@ -33,7 +33,7 @@ func handleModelsList(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		page, size, sort := parseModelsQuery(r)
 
-		models, total, err := db.ListModels(r.Context(), deps.Pool, page, size, sort)
+		models, total, err := db.ListModels(r.Context(), deps.Pool, page, size, sort, "")
 		if err != nil {
 			slog.Error("web: list models", "page", page, "size", size, "sort", sort, "error", err)
 			renderPage(w, r, http.StatusInternalServerError, "Models", InternalError())

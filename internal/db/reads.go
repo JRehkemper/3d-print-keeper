@@ -65,18 +65,39 @@ FROM model m`
 // for pagination. page is 1-based and size the page size — callers clamp
 // (the web layer normalizes ?page=/?size=). sort is "name" (A–Z, id as
 // tie-break) or "updated" (most recently updated first, id as tie-break);
-// anything else sorts by name. The total is a separate count query: a page
-// beyond the last still reports the true total, so "Page X of Y" stays
-// honest.
-func ListModels(ctx context.Context, pool *pgxpool.Pool, page, size int, sort string) ([]Model, int, error) {
+// anything else sorts by name. tag narrows the list to the models
+// carrying the tag named tag (issue 009); tag names are stored lowercase,
+// so callers pass the normalized name, and an empty tag means no filter.
+// The total is a separate count query under the same filter: a page beyond
+// the last still reports the true total, so "Page X of Y" stays honest.
+func ListModels(ctx context.Context, pool *pgxpool.Pool, page, size int, sort string, tag string) ([]Model, int, error) {
 	order := "m.name ASC, m.id ASC"
 	if sort == "updated" {
 		order = "m.updated_at DESC, m.id DESC"
 	}
 
-	rows, err := pool.Query(ctx, modelSelect+`
+	// The tag filter (issue 009): an EXISTS subquery per model row — the
+	// composite PK and the tag-name UNIQUE index serve it; personal scale
+	// needs no join bookkeeping. The main query's LIMIT/OFFSET placeholders
+	// ($1, $2) leave the tag as $3; the count query references only the tag
+	// — as $1 — because PostgreSQL cannot infer the type of parameters a
+	// statement never uses.
+	query := modelSelect
+	countQuery := `SELECT count(*) FROM model m`
+	args := []any{size, (page - 1) * size}
+	if tag != "" {
+		query += ` WHERE EXISTS (
+	SELECT 1 FROM model_tag mt JOIN tag t ON t.id = mt.tag_id
+	WHERE mt.model_id = m.id AND t.name = $3)`
+		countQuery += ` WHERE EXISTS (
+	SELECT 1 FROM model_tag mt JOIN tag t ON t.id = mt.tag_id
+	WHERE mt.model_id = m.id AND t.name = $1)`
+		args = append(args, tag)
+	}
+
+	rows, err := pool.Query(ctx, query+`
 	ORDER BY `+order+`
-	LIMIT $1 OFFSET $2`, size, (page-1)*size)
+	LIMIT $1 OFFSET $2`, args...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("db: list models: %w", err)
 	}
@@ -95,7 +116,11 @@ func ListModels(ctx context.Context, pool *pgxpool.Pool, page, size int, sort st
 	}
 
 	var total int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM model`).Scan(&total); err != nil {
+	countArgs := []any{}
+	if tag != "" {
+		countArgs = append(countArgs, tag)
+	}
+	if err := pool.QueryRow(ctx, countQuery, countArgs...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("db: count models: %w", err)
 	}
 	return models, total, nil
