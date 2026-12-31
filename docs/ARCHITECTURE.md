@@ -50,7 +50,7 @@ internal/
   db/                    pgx pool, schema migrations, query helpers
   web/                   handlers, templates (templ), static assets
 migrations/              numbered SQL migrations (append-only)
-docs/                    ARCHITECTURE.md, GUIDELINES.md, adr/, issues/
+docs/                    ARCHITECTURE.md, GUIDELINES.md, adr/
 testdata/                sample files per package (e.g. internal/gcode/testdata)
 Makefile                 fmt, vet, test, build, check, test-integration
 docker-compose.yml

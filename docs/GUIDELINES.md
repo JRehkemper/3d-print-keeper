@@ -6,10 +6,10 @@ apply on top of this file; nothing here weakens them.
 
 ## Sources of truth
 
-| File | Role |
+| Source | Role |
 |---|---|
-| `ROADMAP.md` | Phases, milestones, issue index, statuses |
-| `docs/issues/NNN-*.md` | **The spec for one unit of work.** An issue file is the contract: goal, scope, acceptance criteria, tests |
+| GitHub issues | **The tracker and spec for one unit of work.** The issue body is the contract: goal, scope, acceptance criteria, tests; status is open/closed; work is claimed by commenting |
+| `ROADMAP.md` | Phases and milestones; issue tracking lives on GitHub |
 | `docs/ARCHITECTURE.md` | Design; kept in sync with reality |
 | `docs/adr/` | Decisions. Accepted ADRs are immutable — supersede with a new ADR, never edit |
 
@@ -18,25 +18,27 @@ it, don't silently pick one.
 
 ## Issue lifecycle
 
-1. **Pick**: lowest-numbered issue whose dependencies are `done`.
-2. **Claim**: set `Status: in-progress` in the issue file + `ROADMAP.md`.
-3. **Branch**: `issue-NNN-slug` off `main`. One issue = one branch = one PR.
+1. **Pick**: lowest-numbered open issue whose dependencies are `done`.
+2. **Claim**: comment on the GitHub issue ("claiming, branch
+   `issue-<N>-slug`") — the issue body is the spec, no file to update.
+3. **Branch**: `issue-<N>-slug` off `main`, N the GitHub issue number
+   (e.g. `issue-7-ingest-cli` for #7). One issue = one branch = one PR.
    Never commit or push directly to `main`.
 4. **Implement**: stay inside the issue's Scope. If it's wrong, too big, or
-   needs a new dependency: **stop and update the issue file** (or split into
-   `NNNa`/`NNNb`). Never silently widen scope.
+   needs a new dependency: **stop and update or split the GitHub issue**.
+   Never silently widen scope.
    Commit in **small, atomic steps**: each commit does one coherent thing,
    compiles, and passes `make check` — a reviewer reads the branch
    commit-by-commit. Don't batch unrelated changes into one commit.
 5. **PR**: open a pull request against `main`. Body: what & why, link the
-   issue (`Closes #<n>` when tracked on GitHub), paste the real `make check`
-   output. CI (lint + tests) must be green.
+   issue (`Closes #<n>`), paste the real `make check` output. CI (lint +
+   tests) must be green.
 6. **Review**: the owner reviews **all code before merging**. A PR merges only
    with green CI **and** owner approval (branch protection enforces both).
    Address review feedback in follow-up commits on the same branch.
-7. **Finish**: once merged, the issue is `done` — set `Status: done` (date +
-   one-line notes) in the issue file and update `ROADMAP.md` (in the PR, or a
-   fast follow-up if it merged first).
+7. **Finish**: the `Closes #<n>` line closes the issue when the PR merges.
+   When work spans several PRs, keep the issue open and comment progress
+   until the last one lands.
 
 Issues should stay small: aim for ≤ ~400 diff lines including tests.
 
@@ -69,7 +71,7 @@ owner work by the owner's own identity:
       there are several cases.
 - [ ] Exported identifiers have doc comments.
 - [ ] User-facing changes update `README.md` / `docs/`.
-- [ ] Issue file + `ROADMAP.md` statuses updated.
+- [ ] The GitHub issue is claimed (comment) and closed by the merged PR.
 
 ## Go conventions
 
@@ -143,14 +145,15 @@ requires an explicit ask and an ADR update **before** it lands in `go.mod`.
   user-facing).
 - Decision ⇒ ADR in `docs/adr/` (format: Status / Context / Decision /
   Consequences).
-- New work ⇒ issue file in `docs/issues/` + row in `ROADMAP.md`.
+- New work ⇒ GitHub issue (the spec goes in the issue body); keep its
+  milestone in sync with `ROADMAP.md`.
 
 ## What agents must never do
 
 - Claim `make check` passed without running it.
 - Add dependencies outside the approved set.
 - Edit applied migrations.
-- Widen an issue's scope without updating the issue file first.
+- Widen an issue's scope without updating the GitHub issue first.
 - Delete or weaken tests, or add `//nolint`, to get a pass — stop and ask.
 - Disable a lint rule or skip a CI check to get a green pipeline.
 - Commit directly to `main`, or merge a PR without owner review.
