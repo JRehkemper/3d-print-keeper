@@ -239,7 +239,7 @@ func TestFileDownload(t *testing.T) {
 			t.Fatalf("look up seeded file: %v", err)
 		}
 
-		rec := get(t, h, fmt.Sprintf("/files/%d/download", fileID))
+		rec := get(t, h, fmt.Sprintf("/api/v1/files/%d/download", fileID))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200", rec.Code)
 		}
@@ -262,7 +262,7 @@ func TestFileDownload(t *testing.T) {
 		// carry the ASCII fallback plus the RFC 5987 form.
 		vid := d.SeedVersion(ctx, t, id, 20, "")
 		fid, _ := d.SeedFile(ctx, t, vid, "brücke.gcode", "gcode", "x")
-		rec := get(t, h, fmt.Sprintf("/files/%d/download", fid))
+		rec := get(t, h, fmt.Sprintf("/api/v1/files/%d/download", fid))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200", rec.Code)
 		}
@@ -284,8 +284,8 @@ func TestFileDownload(t *testing.T) {
 			name   string
 			target string
 		}{
-			{"missing file", "/files/999999/download"},
-			{"non-numeric id", "/files/abc/download"},
+			{"missing file", "/api/v1/files/999999/download"},
+			{"non-numeric id", "/api/v1/files/abc/download"},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -315,7 +315,7 @@ func TestFileDownload(t *testing.T) {
 		if err != nil {
 			t.Fatalf("insert ghost file: %v", err)
 		}
-		rec := get(t, h, fmt.Sprintf("/files/%d/download", fileID))
+		rec := get(t, h, fmt.Sprintf("/api/v1/files/%d/download", fileID))
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("missing blob: status = %d, want 404", rec.Code)
 		}
