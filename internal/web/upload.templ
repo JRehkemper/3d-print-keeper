@@ -1,0 +1,58 @@
+package web
+
+import "github.com/jrehkemper/3d-print-keeper/internal/db"
+
+// ModelNewForm is the new-model upload form (GET/POST /models/new, issue
+// 008): model name, description, optional version label, and one or more
+// files (multipart). After an error the form re-renders with the
+// submitted values (name, description, label) and the error in msg; on
+// success the request redirects to the new model's detail page (PRG).
+// Plain form — it works without JS. The source_url fields (roadmap 017)
+// hang off this form later; they are deliberately not here yet.
+templ ModelNewForm(name, description, label, msg string) {
+	<h2>New model</h2>
+	if msg != "" {
+		<p class="message">{ msg }</p>
+	}
+	<form method="post" action="/models/new" enctype="multipart/form-data">
+		<p>
+			<label>Name<br /><input type="text" name="name" value={ name } required /></label>
+		</p>
+		<p>
+			<label>Description<br /><textarea name="description" rows="3">{ description }</textarea></label>
+		</p>
+		<p>
+			<label>Version label<br /><input type="text" name="label" value={ label } /></label>
+		</p>
+		<p>
+			<label>Files<br /><input type="file" name="files" multiple required /></label>
+		</p>
+		<button type="submit">Create model</button>
+	</form>
+	<p><a href="/models/">Back to models</a></p>
+}
+
+// VersionUploadForm is the add-a-version upload form
+// (GET/POST /models/{id}/versions/new, issue 008): an optional version
+// label and notes plus one or more files, posted to the model's version
+// form. Every file becomes its own version. Plain form — it works without
+// JS; the result arrives as a redirect message on the detail page.
+templ VersionUploadForm(m db.Model, label, notes, msg string) {
+	<h2>Add a version to { m.Name }</h2>
+	if msg != "" {
+		<p class="message">{ msg }</p>
+	}
+	<form method="post" action={ versionUploadURL(m.ID) } enctype="multipart/form-data">
+		<p>
+			<label>Version label<br /><input type="text" name="label" value={ label } /></label>
+		</p>
+		<p>
+			<label>Notes<br /><textarea name="notes" rows="3">{ notes }</textarea></label>
+		</p>
+		<p>
+			<label>Files<br /><input type="file" name="files" multiple required /></label>
+		</p>
+		<button type="submit">Add version</button>
+	</form>
+	<p><a href={ modelURL(m.ID) }>Back to { m.Name }</a></p>
+}

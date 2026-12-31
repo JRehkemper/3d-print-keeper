@@ -54,10 +54,16 @@ func LockModel(ctx context.Context, tx pgx.Tx, id int64) (string, error) {
 	return name, nil
 }
 
-// CreateModel inserts a model named name and returns its id.
-func CreateModel(ctx context.Context, tx pgx.Tx, name string) (int64, error) {
+// CreateModel inserts a model named name with an optional description
+// (empty ⇒ NULL) and returns its id.
+func CreateModel(ctx context.Context, tx pgx.Tx, name, description string) (int64, error) {
 	var id int64
-	err := tx.QueryRow(ctx, `INSERT INTO model (name) VALUES ($1) RETURNING id`, name).Scan(&id)
+	var descArg any // NULL when the description is empty
+	if description != "" {
+		descArg = description
+	}
+	err := tx.QueryRow(ctx, `INSERT INTO model (name, description) VALUES ($1, $2) RETURNING id`,
+		name, descArg).Scan(&id)
 	if err != nil {
 		return 0, fmt.Errorf("db: create model %q: %w", name, err)
 	}
@@ -80,17 +86,22 @@ func NextVersionNo(ctx context.Context, tx pgx.Tx, modelID int64) (int, error) {
 }
 
 // CreateModelVersion inserts version versionNo for model modelID with an
-// optional label (empty ⇒ NULL) and returns its id. A version_no the model
-// already uses is rejected by the UNIQUE constraint.
-func CreateModelVersion(ctx context.Context, tx pgx.Tx, modelID int64, versionNo int, label string) (int64, error) {
+// optional label and notes (model_version.label / notes; empty ⇒ NULL for
+// each) and returns its id. A version_no the model already uses is
+// rejected by the UNIQUE constraint.
+func CreateModelVersion(ctx context.Context, tx pgx.Tx, modelID int64, versionNo int, label, notes string) (int64, error) {
 	var id int64
 	var labelArg any // NULL when the label is empty
 	if label != "" {
 		labelArg = label
 	}
+	var notesArg any // NULL when the notes are empty
+	if notes != "" {
+		notesArg = notes
+	}
 	err := tx.QueryRow(ctx,
-		`INSERT INTO model_version (model_id, version_no, label) VALUES ($1, $2, $3) RETURNING id`,
-		modelID, versionNo, labelArg).Scan(&id)
+		`INSERT INTO model_version (model_id, version_no, label, notes) VALUES ($1, $2, $3, $4) RETURNING id`,
+		modelID, versionNo, labelArg, notesArg).Scan(&id)
 	if err != nil {
 		return 0, fmt.Errorf("db: insert version %d of model %d: %w", versionNo, modelID, err)
 	}
