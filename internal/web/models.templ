@@ -4,9 +4,10 @@ import "github.com/jrehkemper/3d-print-keeper/internal/db"
 
 // ModelsList is the model list page (GET /models, issue 007): one row per
 // model — name (linking to its detail page), version and file counts, and
-// a source badge when the model has one — plus pagination and sort links.
-// Sort links reset to page 1 (see modelsPageURL); the active sort is
-// marked. Server-rendered HTML, no JS needed (GUIDELINES: frontend).
+// a source badge when the model has one — plus a link to the new-model
+// upload form (issue 008), pagination, and sort links. Sort links reset to
+// page 1 (see modelsPageURL); the active sort is marked. Server-rendered
+// HTML, no JS needed (GUIDELINES: frontend).
 templ ModelsList(models []db.Model, page, pages int, sort string) {
 	<h2>Models</h2>
 	<p>
@@ -24,8 +25,9 @@ templ ModelsList(models []db.Model, page, pages int, sort string) {
 		}
 	</p>
 	if len(models) == 0 {
-		<p>No models yet — import one with <code>keeper import</code>.</p>
+		<p>No models yet — <a href="/models/new">upload one</a> or import one with <code>keeper import</code>.</p>
 	} else {
+		<p><a href="/models/new">New model</a></p>
 		<table>
 			<thead>
 				<tr><th>Name</th><th>Versions</th><th>Files</th><th>Source</th></tr>
