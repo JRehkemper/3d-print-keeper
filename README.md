@@ -22,7 +22,8 @@ docker compose up
 
 That builds the app image, starts the database, and migrates the schema on
 startup. Then open <http://localhost:8080/>: today that serves the home
-page, the model pages (`/models/`, `/models/{id}`) and the people pages
+page, the model pages (`/models/`, `/models/{id}`) with their upload forms
+(`/models/new`, `/models/{id}/versions/new`), the people pages
 (`/people/`), the section navigation (Search, Queue, and Tags are visible
 stubs until their issues land), and a health endpoint at
 `/api/v1/healthz` (machine-facing endpoints are versioned under
@@ -72,7 +73,10 @@ The `backup` subcommand is a stub until issue 018 lands.
   the created model/version/file ids. Re-importing identical bytes is
   idempotent: one blob, a new file row. Config comes from the environment:
   `DATABASE_URL`, `DATA_DIR`, optional `UPLOAD_MAX_BYTES`.
-- `keeper serve` — the HTTP server (migrations run on every startup).
+- `keeper serve` — the HTTP server (migrations run on every startup). The
+  upload forms (`/models/new` creates a model, `/models/{id}/versions/new`
+  adds a version) archive files through the browser, reusing the same
+  ingest pipeline as the CLI.
 - `keeper migrate up | down [N] | status` — manual migration tooling.
 
 ## Configuration
