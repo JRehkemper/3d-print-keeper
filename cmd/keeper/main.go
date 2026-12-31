@@ -38,7 +38,7 @@ func main() {
 // subcommand, an unknown one, or a not-yet-implemented one.
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("keeper: missing subcommand (try: keeper serve|migrate|import|backup)")
+		return errors.New("keeper: missing subcommand (try: keeper serve|migrate|import|backup|healthcheck)")
 	}
 	switch args[0] {
 	case "serve":
@@ -49,6 +49,8 @@ func run(ctx context.Context, args []string) error {
 		return importCmd(ctx, args[1:])
 	case "backup":
 		return fmt.Errorf("keeper backup: not implemented yet")
+	case "healthcheck":
+		return healthcheckCmd(ctx, args[1:])
 	default:
 		return fmt.Errorf("keeper: unknown subcommand %q", args[0])
 	}
@@ -324,4 +326,44 @@ func parseImportArgs(args []string) (string, ingest.Target, error) {
 	}
 
 	return path, target, nil
+}
+
+// healthcheckCmd implements "keeper healthcheck" (issue 51): probe the
+// running server's health endpoint and exit 0 (healthy) or 1 (unhealthy).
+// It is the compose healthcheck's executable — the runtime image builds
+// FROM scratch (issue 51) and ships no wget, so the check runs through
+// keeper itself. The probe target is LISTEN_ADDR, the address serve binds;
+// a bare ":port" form probes loopback. No database or store is needed:
+// the check is pure HTTP.
+func healthcheckCmd(ctx context.Context, args []string) error {
+	if len(args) > 0 {
+		return fmt.Errorf("keeper healthcheck: unexpected argument %q (healthcheck takes no arguments)", args[0])
+	}
+	addr := os.Getenv("LISTEN_ADDR")
+	if addr == "" {
+		return errors.New("keeper healthcheck: LISTEN_ADDR is required")
+	}
+	// ":port" binds every interface (serve's form); connect to loopback.
+	if strings.HasPrefix(addr, ":") {
+		addr = "127.0.0.1" + addr
+	}
+
+	target := "http://" + addr + "/api/v1/healthz"
+	// The probe times out before the compose healthcheck's own timeout,
+	// so a hung server is reported by keeper, not killed mid-flight.
+	client := &http.Client{Timeout: 4 * time.Second}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return fmt.Errorf("keeper healthcheck: build request: %w", err)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("keeper healthcheck: probe %s: %w", target, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("keeper healthcheck: %s returned %d", target, resp.StatusCode)
+	}
+	return nil
 }
