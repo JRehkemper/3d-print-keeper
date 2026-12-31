@@ -49,7 +49,10 @@ func New(dir string) (*Store, error) {
 // existing hash returned (dedup).
 func (s *Store) Put(ctx context.Context, r io.Reader) (string, int64, error) {
 	blobsDir := filepath.Join(s.root, "blobs")
-	if err := os.MkdirAll(blobsDir, 0o755); err != nil {
+	// 0750, not 0755 (gosec G301): the container is single-tenant — the
+	// runtime user owns the whole tree — so "other" has no business
+	// traversing it. Blob files stay 0600.
+	if err := os.MkdirAll(blobsDir, 0o750); err != nil {
 		return "", 0, fmt.Errorf("storage: put: create blobs directory: %w", err)
 	}
 
@@ -93,7 +96,7 @@ func (s *Store) Put(ctx context.Context, r io.Reader) (string, int64, error) {
 		return "", 0, fmt.Errorf("storage: put: check existing blob: %w", err)
 	}
 
-	if err := os.MkdirAll(filepath.Dir(finalPath), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(finalPath), 0o750); err != nil {
 		return "", 0, fmt.Errorf("storage: put: create blob directory: %w", err)
 	}
 	if err := os.Rename(tmp.Name(), finalPath); err != nil {
@@ -110,7 +113,7 @@ func (s *Store) Open(ctx context.Context, sum string) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- sum is validated as lowercase hex sha256 (blobPath); the path cannot contain separators
 	if err != nil {
 		return nil, fmt.Errorf("storage: open blob %s: %w", sum, err)
 	}
