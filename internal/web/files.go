@@ -36,7 +36,7 @@ var downloadContentTypes = map[string]string{
 // mapping (stl, ply, off, amf, unknown).
 const defaultDownloadContentType = "application/octet-stream"
 
-// handleFileDownload serves GET /files/{id}/download (issue 007): the
+// handleFileDownload serves GET /api/v1/files/{id}/download (issue 007): the
 // file's blob, streamed under its original filename. A non-numeric or
 // missing id, a file row that does not exist, or a blob gone from disk
 // gets the 404 page; any other store failure is a 500.
@@ -92,9 +92,10 @@ func downloadFile(w http.ResponseWriter, r *http.Request, deps Deps, f db.File) 
 }
 
 // fileDownloadURL builds the download URL of file id (used by the detail
-// page's file links).
+// page's file links). Machine-facing endpoints are versioned under
+// /api/v1/ (ADR 0009).
 func fileDownloadURL(id int64) string {
-	return fmt.Sprintf("/files/%d/download", id)
+	return fmt.Sprintf("/api/v1/files/%d/download", id)
 }
 
 // downloadContentType returns the Content-Type for a file_format name:
