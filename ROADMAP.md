@@ -22,7 +22,7 @@ Status values: `planned`, `in-progress`, `done`.
 |---|---|---|---|---|---|
 | 001 | Project skeleton & dev environment | 1 — Foundation | M | done | — |
 | 002 | Migration tooling | 1 — Foundation | S | done | 001 |
-| 003 | Core schema: blob, formats, models, versions, files | 1 — Foundation | M | planned | 002 |
+| 003 | Core schema: blob, formats, models, versions, files | 1 — Foundation | M | in-progress | 002 |
 | 004 | Blob store package | 1 — Foundation | S | done | 001 |
 | 005 | Ingest service & CLI import | 1 — Foundation | M | planned | 003, 004 |
 | 006 | Web scaffold: router, layout, static assets | 2 — Models & UI | M | in-progress | 001 |
