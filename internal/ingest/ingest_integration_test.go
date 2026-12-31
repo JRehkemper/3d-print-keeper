@@ -28,6 +28,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
+	"github.com/jrehkemper/3d-print-keeper/internal/errs"
 	"github.com/jrehkemper/3d-print-keeper/internal/ingest"
 	"github.com/jrehkemper/3d-print-keeper/internal/storage"
 )
@@ -378,8 +379,8 @@ func TestPipelineErrors(t *testing.T) {
 				if err == nil {
 					t.Fatal("Import of missing model succeeded, want error")
 				}
-				if !errors.Is(err, db.ErrModelNotFound) {
-					t.Errorf("Import error = %v, want it to wrap db.ErrModelNotFound", err)
+				if !errors.Is(err, errs.ErrModelNotFound) {
+					t.Errorf("Import error = %v, want it to wrap errs.ErrModelNotFound", err)
 				}
 				assertNoRows(t, ctx, pool)
 			},
@@ -390,8 +391,8 @@ func TestPipelineErrors(t *testing.T) {
 			run: func(t *testing.T, ctx context.Context, pool *pgxpool.Pool, p *ingest.Pipeline) {
 				path := writeFile(t, "bracket.stl", "bytes")
 				_, err := p.Import(ctx, path, ingest.Target{})
-				if !errors.Is(err, ingest.ErrNoTarget) {
-					t.Errorf("Import error = %v, want ingest.ErrNoTarget", err)
+				if !errors.Is(err, errs.ErrNoTarget) {
+					t.Errorf("Import error = %v, want errs.ErrNoTarget", err)
 				}
 				assertNoRows(t, ctx, pool)
 			},
@@ -402,8 +403,8 @@ func TestPipelineErrors(t *testing.T) {
 			run: func(t *testing.T, ctx context.Context, pool *pgxpool.Pool, p *ingest.Pipeline) {
 				path := writeFile(t, "bracket.stl", "bytes")
 				_, err := p.Import(ctx, path, ingest.Target{ModelID: 1, NewName: "Bracket"})
-				if !errors.Is(err, ingest.ErrBothTargets) {
-					t.Errorf("Import error = %v, want ingest.ErrBothTargets", err)
+				if !errors.Is(err, errs.ErrBothTargets) {
+					t.Errorf("Import error = %v, want errs.ErrBothTargets", err)
 				}
 				assertNoRows(t, ctx, pool)
 			},

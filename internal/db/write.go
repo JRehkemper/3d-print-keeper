@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jrehkemper/3d-print-keeper/internal/errs"
 )
 
 // This file holds the write-path query helpers the ingest pipeline
@@ -13,9 +14,6 @@ import (
 // transaction, so each helper takes a pgx.Tx and a failed import leaves
 // no partial rows. The shapes follow queries.go; wrapped errors let
 // callers inspect constraint violations (errors.As on *pgconn.PgError).
-
-// ErrModelNotFound reports that a model id does not exist in the archive.
-var ErrModelNotFound = errors.New("model not found")
 
 // PutBlob inserts blob metadata for sha256/size, skipping the insert when
 // a row with the same sha256 already exists (dedup, ADR 0002). The stored
@@ -41,14 +39,14 @@ func PutBlob(ctx context.Context, tx pgx.Tx, sha256 string, size int64) error {
 }
 
 // LockModel locks the row of model id (FOR UPDATE) and returns its name.
-// A missing id yields ErrModelNotFound (wrapped). The row lock serializes
+// A missing id yields errs.ErrModelNotFound (wrapped). The row lock serializes
 // concurrent imports into the same model, so their version numbers never
 // collide (the UNIQUE (model_id, version_no) constraint is the backstop).
 func LockModel(ctx context.Context, tx pgx.Tx, id int64) (string, error) {
 	var name string
 	err := tx.QueryRow(ctx, `SELECT name FROM model WHERE id = $1 FOR UPDATE`, id).Scan(&name)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", fmt.Errorf("db: lock model %d: %w", id, ErrModelNotFound)
+		return "", fmt.Errorf("db: lock model %d: %w", id, errs.ErrModelNotFound)
 	}
 	if err != nil {
 		return "", fmt.Errorf("db: lock model %d: %w", id, err)

@@ -3,6 +3,8 @@ package ingest
 import (
 	"errors"
 	"testing"
+
+	"github.com/jrehkemper/3d-print-keeper/internal/errs"
 )
 
 // TestValidateTarget covers the target rules of the pipeline contract:
@@ -33,12 +35,12 @@ func TestValidateTarget(t *testing.T) {
 		{
 			name:   "no target",
 			target: Target{},
-			want:   ErrNoTarget,
+			want:   errs.ErrNoTarget,
 		},
 		{
 			name:   "both targets",
 			target: Target{ModelID: 3, NewName: "Bracket"},
-			want:   ErrBothTargets,
+			want:   errs.ErrBothTargets,
 		},
 	}
 

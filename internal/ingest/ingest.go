@@ -13,27 +13,15 @@ package ingest
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
+	"github.com/jrehkemper/3d-print-keeper/internal/errs"
 	"github.com/jrehkemper/3d-print-keeper/internal/format"
 	"github.com/jrehkemper/3d-print-keeper/internal/storage"
-)
-
-// Sentinel errors the pipeline returns for misuse; callers inspect them
-// with errors.Is (the CLI wraps them with command context).
-var (
-	// ErrNoTarget reports an import that names neither a target model nor
-	// a new model name.
-	ErrNoTarget = errors.New("ingest: exactly one target is required: --model <id> or --new <name>")
-
-	// ErrBothTargets reports an import that names both an existing model
-	// and a new model name.
-	ErrBothTargets = errors.New("ingest: --model and --new are mutually exclusive")
 )
 
 // Target says where an imported file lands: either as the next version of
@@ -179,9 +167,9 @@ func gcodeSeam(_ context.Context, _ Result) {
 func validateTarget(target Target) error {
 	switch {
 	case target.ModelID != 0 && target.NewName != "":
-		return ErrBothTargets
+		return errs.ErrBothTargets
 	case target.ModelID == 0 && target.NewName == "":
-		return ErrNoTarget
+		return errs.ErrNoTarget
 	default:
 		return nil
 	}
