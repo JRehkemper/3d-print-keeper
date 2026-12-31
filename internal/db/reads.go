@@ -1,0 +1,183 @@
+package db
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// This file holds the read-path query helpers (issue 007): the model list,
+// the model detail timeline, and the file rows behind downloads. They are
+// the conventions the write issues (008, 009, …) follow: context first,
+// wrapped errors, plain row structs. A missing row surfaces as a wrapped
+// pgx.ErrNoRows, which HTTP handlers map to 404 (errors.Is sees through
+// the wrapping).
+
+// Model is a model row as the read paths need it. VersionCount and
+// FileCount are computed (one subselect each): personal scale, no join
+// bookkeeping needed. SourceSite/SourceURL back the "from Thingiverse"
+// badge (the columns exist since issue 003; the source UI lands with
+// issue 017).
+type Model struct {
+	ID           int64
+	Name         string
+	Description  *string
+	SourceSite   *string
+	SourceURL    *string
+	UpdatedAt    time.Time
+	VersionCount int
+	FileCount    int
+}
+
+// ModelVersion is a model_version row. Label and Notes are optional (NULL in
+// the schema).
+type ModelVersion struct {
+	ID        int64
+	ModelID   int64
+	VersionNo int
+	Label     *string
+	Notes     *string
+	CreatedAt time.Time
+}
+
+// File is a file row: which version holds it, the blob carrying its bytes,
+// and how it was named and formatted at upload.
+type File struct {
+	ID           int64
+	VersionID    int64
+	BlobSHA256   string
+	OriginalName string
+	Format       string
+	Size         int64
+	CreatedAt    time.Time
+}
+
+// modelSelect is the shared SELECT list for model reads: the row columns
+// plus the two counts, so list and detail agree on what a model is.
+const modelSelect = `SELECT m.id, m.name, m.description, m.source_site, m.source_url, m.updated_at,
+	(SELECT count(*) FROM model_version mv WHERE mv.model_id = m.id),
+	(SELECT count(*) FROM file f JOIN model_version mv ON mv.id = f.version_id WHERE mv.model_id = m.id)
+FROM model m`
+
+// ListModels returns one page of models plus the total number of models,
+// for pagination. page is 1-based and size the page size — callers clamp
+// (the web layer normalizes ?page=/?size=). sort is "name" (A–Z, id as
+// tie-break) or "updated" (most recently updated first, id as tie-break);
+// anything else sorts by name. The total is a separate count query: a page
+// beyond the last still reports the true total, so "Page X of Y" stays
+// honest.
+func ListModels(ctx context.Context, pool *pgxpool.Pool, page, size int, sort string) ([]Model, int, error) {
+	order := "m.name ASC, m.id ASC"
+	if sort == "updated" {
+		order = "m.updated_at DESC, m.id DESC"
+	}
+
+	rows, err := pool.Query(ctx, modelSelect+`
+	ORDER BY `+order+`
+	LIMIT $1 OFFSET $2`, size, (page-1)*size)
+	if err != nil {
+		return nil, 0, fmt.Errorf("db: list models: %w", err)
+	}
+	defer rows.Close()
+
+	var models []Model
+	for rows.Next() {
+		var m Model
+		if err := rows.Scan(&m.ID, &m.Name, &m.Description, &m.SourceSite, &m.SourceURL, &m.UpdatedAt, &m.VersionCount, &m.FileCount); err != nil {
+			return nil, 0, fmt.Errorf("db: scan model: %w", err)
+		}
+		models = append(models, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("db: list models: %w", err)
+	}
+
+	var total int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM model`).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("db: count models: %w", err)
+	}
+	return models, total, nil
+}
+
+// GetModel returns the model with the given id. A missing id yields a
+// wrapped pgx.ErrNoRows.
+func GetModel(ctx context.Context, pool *pgxpool.Pool, id int64) (Model, error) {
+	var m Model
+	err := pool.QueryRow(ctx, modelSelect+` WHERE m.id = $1`, id).Scan(
+		&m.ID, &m.Name, &m.Description, &m.SourceSite, &m.SourceURL, &m.UpdatedAt, &m.VersionCount, &m.FileCount)
+	if err != nil {
+		return Model{}, fmt.Errorf("db: get model %d: %w", id, err)
+	}
+	return m, nil
+}
+
+// ListVersions returns the versions of model modelID, newest first
+// (version_no DESC — the UNIQUE (model_id, version_no) index serves the
+// sort, ARCHITECTURE §4). A model without versions yields no rows and no
+// error.
+func ListVersions(ctx context.Context, pool *pgxpool.Pool, modelID int64) ([]ModelVersion, error) {
+	rows, err := pool.Query(ctx,
+		`SELECT id, model_id, version_no, label, notes, created_at
+		 FROM model_version WHERE model_id = $1 ORDER BY version_no DESC`,
+		modelID)
+	if err != nil {
+		return nil, fmt.Errorf("db: list versions of model %d: %w", modelID, err)
+	}
+	defer rows.Close()
+
+	var versions []ModelVersion
+	for rows.Next() {
+		var v ModelVersion
+		if err := rows.Scan(&v.ID, &v.ModelID, &v.VersionNo, &v.Label, &v.Notes, &v.CreatedAt); err != nil {
+			return nil, fmt.Errorf("db: scan version: %w", err)
+		}
+		versions = append(versions, v)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("db: list versions of model %d: %w", modelID, err)
+	}
+	return versions, nil
+}
+
+// ListFiles returns the files of version versionID in id order (stable
+// display order; the file_version_id_idx index serves the lookup).
+func ListFiles(ctx context.Context, pool *pgxpool.Pool, versionID int64) ([]File, error) {
+	rows, err := pool.Query(ctx,
+		`SELECT id, version_id, blob_sha256, original_name, format, size, created_at
+		 FROM file WHERE version_id = $1 ORDER BY id`,
+		versionID)
+	if err != nil {
+		return nil, fmt.Errorf("db: list files of version %d: %w", versionID, err)
+	}
+	defer rows.Close()
+
+	var files []File
+	for rows.Next() {
+		var f File
+		if err := rows.Scan(&f.ID, &f.VersionID, &f.BlobSHA256, &f.OriginalName, &f.Format, &f.Size, &f.CreatedAt); err != nil {
+			return nil, fmt.Errorf("db: scan file: %w", err)
+		}
+		files = append(files, f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("db: list files of version %d: %w", versionID, err)
+	}
+	return files, nil
+}
+
+// GetFile returns the file with the given id — the download path needs its
+// blob hash, original name, format, and size. A missing id yields a
+// wrapped pgx.ErrNoRows.
+func GetFile(ctx context.Context, pool *pgxpool.Pool, id int64) (File, error) {
+	var f File
+	err := pool.QueryRow(ctx,
+		`SELECT id, version_id, blob_sha256, original_name, format, size, created_at
+		 FROM file WHERE id = $1`, id).
+		Scan(&f.ID, &f.VersionID, &f.BlobSHA256, &f.OriginalName, &f.Format, &f.Size, &f.CreatedAt)
+	if err != nil {
+		return File{}, fmt.Errorf("db: get file %d: %w", id, err)
+	}
+	return f, nil
+}

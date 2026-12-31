@@ -1,0 +1,63 @@
+package web
+
+import "github.com/jrehkemper/3d-print-keeper/internal/db"
+
+// ModelsList is the model list page (GET /models, issue 007): one row per
+// model — name (linking to its detail page), version and file counts, and
+// a source badge when the model has one — plus pagination and sort links.
+// Sort links reset to page 1 (see modelsPageURL); the active sort is
+// marked. Server-rendered HTML, no JS needed (GUIDELINES: frontend).
+templ ModelsList(models []db.Model, page, pages int, sort string) {
+	<h2>Models</h2>
+	<p>
+		Sort by
+		if sort == sortName {
+			<strong><a href={ modelsPageURL(1, sortName) }>name</a></strong>
+		} else {
+			<a href={ modelsPageURL(1, sortName) }>name</a>
+		}
+		·
+		if sort == sortUpdated {
+			<strong><a href={ modelsPageURL(1, sortUpdated) }>updated</a></strong>
+		} else {
+			<a href={ modelsPageURL(1, sortUpdated) }>updated</a>
+		}
+	</p>
+	if len(models) == 0 {
+		<p>No models yet — import one with <code>keeper import</code>.</p>
+	} else {
+		<table>
+			<thead>
+				<tr><th>Name</th><th>Versions</th><th>Files</th><th>Source</th></tr>
+			</thead>
+			<tbody>
+				for _, m := range models {
+					<tr>
+						<td><a href={ modelURL(m.ID) }>{ m.Name }</a></td>
+						<td>{ m.VersionCount }</td>
+						<td>{ m.FileCount }</td>
+						<td>
+							if m.SourceSite != nil {
+								{ *m.SourceSite }
+								if m.SourceURL != nil {
+									<a href={ *m.SourceURL }>↗</a>
+								}
+							} else {
+								—
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+		<p>
+			Page { page } of { pages }
+			if page > 1 {
+				<a href={ modelsPageURL(page-1, sort) }>Previous</a>
+			}
+			if page < pages {
+				<a href={ modelsPageURL(page+1, sort) }>Next</a>
+			}
+		</p>
+	}
+}

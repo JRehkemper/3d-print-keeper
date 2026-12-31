@@ -22,12 +22,22 @@ func testStaticFS() fstest.MapFS {
 	}
 }
 
+// chromeHandler returns a handler wired only for the chrome routes (index,
+// healthz, static, 404). The archive routes (models, downloads) need a
+// database and blob store; the integration tests provide those with a real
+// scratch database (models_integration_test.go), so these unit tests may
+// leave Deps.Pool and Deps.Store nil — the chrome routes never touch them
+// (see web.Deps).
+func chromeHandler() http.Handler {
+	return web.Handler(web.Deps{Static: testStaticFS()})
+}
+
 // TestIndexRendersLayout checks the acceptance criteria for GET /: it
 // renders the base layout (nav + footer) as valid HTML, 200, and references
 // the vendored assets. The markup is plain server-rendered HTML — the page
 // works without JS (GUIDELINES: Frontend conventions).
 func TestIndexRendersLayout(t *testing.T) {
-	h := web.Handler(testStaticFS())
+	h := chromeHandler()
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
@@ -66,7 +76,7 @@ func TestIndexRendersLayout(t *testing.T) {
 // stub links (/search/, /queue/, /tags/) land here until their issues
 // (011, 016, 009) — the trade-off noted in layout.templ.
 func TestNotFoundPage(t *testing.T) {
-	h := web.Handler(testStaticFS())
+	h := chromeHandler()
 
 	tests := []struct {
 		name string
@@ -114,7 +124,7 @@ func TestNotFoundPage(t *testing.T) {
 }
 
 func TestHealthz(t *testing.T) {
-	h := web.Handler(testStaticFS())
+	h := chromeHandler()
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
@@ -131,7 +141,7 @@ func TestHealthz(t *testing.T) {
 }
 
 func TestStaticServing(t *testing.T) {
-	h := web.Handler(testStaticFS())
+	h := chromeHandler()
 
 	tests := []struct {
 		path string
@@ -161,7 +171,7 @@ func TestStaticServing(t *testing.T) {
 }
 
 func TestStaticMissing(t *testing.T) {
-	h := web.Handler(testStaticFS())
+	h := chromeHandler()
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/nope.txt", nil))
@@ -186,7 +196,7 @@ func TestStaticPathTraversal(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			h := web.Handler(testStaticFS())
+			h := chromeHandler()
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tt.path, nil))
 

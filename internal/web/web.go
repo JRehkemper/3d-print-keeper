@@ -15,6 +15,8 @@ import (
 	"strings"
 
 	"github.com/a-h/templ"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jrehkemper/3d-print-keeper/internal/storage"
 )
 
 // staticFS holds the static assets embedded at compile time: the vendored
@@ -26,21 +28,44 @@ var staticFS embed.FS
 // healthzBody is the fixed JSON payload returned by /healthz.
 const healthzBody = `{"status":"ok"}`
 
+// Deps bundles the dependencies the HTTP handlers need (issue 007 onward):
+// the database pool behind the archive routes, the blob store serving
+// downloads, and the static assets. The chrome routes (index, healthz,
+// 404) touch none of them, so chrome-only tests may leave Pool and Store
+// nil; the archive routes require both.
+type Deps struct {
+	Pool   *pgxpool.Pool  // PostgreSQL pool backing the archive routes
+	Store  *storage.Store // content-addressed blob store (file downloads)
+	Static fs.FS          // filesystem served under /static/ (use StaticFS)
+}
+
 // Handler returns the application HTTP handler:
 //
 //   - GET /{$} renders the index page through the base layout;
 //   - GET /healthz reports liveness (kept from issue 001);
-//   - GET /static/… serves files from fsys, which must be rooted at the
-//     static assets (use StaticFS for the embedded assets).
+//   - GET /models and GET /models/ list the archive's models, paginated
+//     (?page=&size=) and sortable (?sort=name|updated) (issue 007);
+//   - GET /models/{id} renders a model's version timeline — newest first —
+//     with each version's files and their download links (issue 007);
+//   - GET /files/{id}/download streams a file's blob under its original
+//     filename (issue 007);
+//   - GET /static/… serves files from deps.Static, which must be rooted
+//     at the static assets (use StaticFS for the embedded assets).
 //
 // Directory-traversal attempts under /static/ are rejected with 400.
 // Unknown routes get the 404 page through the layout; panics are
 // recovered, logged, and answered with the 500 page.
-func Handler(fsys fs.FS) http.Handler {
+func Handler(deps Deps) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", handleIndex)
 	mux.HandleFunc("GET /healthz", handleHealthz)
-	mux.Handle("GET /static/", rejectTraversal(http.StripPrefix("/static/", http.FileServerFS(fsys))))
+	// {$} matches "/models" and "/models/" exactly (the nav stub links
+	// point at the trailing-slash form); "/models/{id}" is the detail
+	// route and matches no other shape.
+	mux.HandleFunc("GET /models/{$}", handleModelsList(deps))
+	mux.HandleFunc("GET /models/{id}", handleModelDetail(deps))
+	mux.HandleFunc("GET /files/{id}/download", handleFileDownload(deps))
+	mux.Handle("GET /static/", rejectTraversal(http.StripPrefix("/static/", http.FileServerFS(deps.Static))))
 	// Catch-all: net/http's ServeMux has no NotFoundHandler, and a bare
 	// "/" has the lowest pattern precedence, so every specific route
 	// above still wins; only unmatched routes reach handleNotFound.

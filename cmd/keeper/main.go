@@ -155,9 +155,24 @@ func serve(ctx context.Context) error {
 	}
 	slog.Info("keeper serve: schema migrations up to date", "version", version)
 
+	// The archive routes (issue 007) read the database and stream blobs
+	// for downloads; both live as long as the server. The pool is closed
+	// when serve returns — after Shutdown has let in-flight requests
+	// finish.
+	pool, err := db.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return fmt.Errorf("keeper serve: open database: %w", err)
+	}
+	defer pool.Close()
+
+	store, err := storage.New(cfg.DataDir)
+	if err != nil {
+		return fmt.Errorf("keeper serve: blob store: %w", err)
+	}
+
 	srv := &http.Server{
 		Addr:    cfg.ListenAddr,
-		Handler: web.Handler(web.StaticFS()),
+		Handler: web.Handler(web.Deps{Pool: pool, Store: store, Static: web.StaticFS()}),
 		// ReadHeaderTimeout guards against slow-header clients; everything
 		// else stays on net/http defaults.
 		ReadHeaderTimeout: 10 * time.Second,

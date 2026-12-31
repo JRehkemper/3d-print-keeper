@@ -1,0 +1,48 @@
+package web
+
+import "github.com/jrehkemper/3d-print-keeper/internal/db"
+
+// ModelDetail is the model detail page (GET /models/{id}, issue 007): the
+// model's version timeline — newest first — with each version's label,
+// notes, and files (original name, format, size, download link). Absent
+// fields render as clear placeholders rather than blank confusion.
+templ ModelDetail(m db.Model, timeline []versionTimeline) {
+	<h2>{ m.Name }</h2>
+	if m.Description != nil {
+		<p>{ *m.Description }</p>
+	}
+	if m.SourceSite != nil {
+		<p>
+			From { *m.SourceSite }
+			if m.SourceURL != nil {
+				<a href={ *m.SourceURL }>↗</a>
+			}
+		</p>
+	}
+	if len(timeline) == 0 {
+		<p>No versions yet — import a file to create the first one.</p>
+	} else {
+		for _, vt := range timeline {
+			<section>
+				<h3>Version { vt.version.VersionNo }</h3>
+				if vt.version.Label != nil {
+					<p>{ *vt.version.Label }</p>
+				}
+				if vt.version.Notes != nil {
+					<p>{ *vt.version.Notes }</p>
+				}
+				<p>Created { vt.version.CreatedAt.Format("2006-01-02") }</p>
+				if len(vt.files) == 0 {
+					<p>No files in this version.</p>
+				} else {
+					for _, f := range vt.files {
+						<p>
+							<a href={ fileDownloadURL(f.ID) }>{ f.OriginalName }</a>
+							{ f.Format } · { humanSize(f.Size) }
+						</p>
+					}
+				}
+			</section>
+		}
+	}
+}
