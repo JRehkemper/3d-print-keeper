@@ -8,15 +8,17 @@ import (
 // SearchPage is the search page (GET /search, issue 011; ADR 0004):
 // the query form with its tag, format, and person facets — and the
 // G-code profile facets of issue 014 (printer, filament, max print
-// time) — the ranked results, and the friendly empty states. The form
-// is a plain GET — no JS needed (GUIDELINES: frontend) — and the
-// current q/tag/format/printer/filament/time_max/person come back as
-// the form's values, so re-searching or tweaking one facet keeps the
-// rest. The profile facets are free text (printer and filament names
-// vary by slicer and model); time_max takes a Go duration ("2h"), and
-// a value that does not parse is ignored rather than rejected; person
+// time) — the ranked results, each row with the model's preview
+// thumbnail (issue 68: the newest version that has one, linked to its
+// preview endpoint), and the friendly empty states. The form is a
+// plain GET — no JS needed (GUIDELINES: frontend) — and the current
+// q/tag/format/printer/filament/time_max/person come back as the
+// form's values, so re-searching or tweaking one facet keeps the rest.
+// The profile facets are free text (printer and filament names vary
+// by slicer and model); time_max takes a Go duration ("2h"), and a
+// value that does not parse is ignored rather than rejected; person
 // is a dropdown of every person (issue 016).
-templ SearchPage(results []search.Result, q, tag, format, printer, filament, timeMax, person string, tags []db.Tag, formats []string, people []db.Person) {
+templ SearchPage(results []search.Result, previews map[int64]int64, q, tag, format, printer, filament, timeMax, person string, tags []db.Tag, formats []string, people []db.Person) {
 	<h2>Search</h2>
 	<form method="get" action="/search/">
 		<label>Query<br />
@@ -77,11 +79,25 @@ templ SearchPage(results []search.Result, q, tag, format, printer, filament, tim
 	} else {
 		<table>
 			<thead>
-				<tr><th>Name</th><th>Versions</th><th>Files</th></tr>
+				<tr><th>Preview</th><th>Name</th><th>Versions</th><th>Files</th></tr>
 			</thead>
 			<tbody>
 				for _, r := range results {
 					<tr>
+						<td>
+							// The thumbnail (issue 68): the newest
+							// version with a preview; models without
+							// one get an empty cell. The image links
+							// to the preview endpoint, so clicking it
+							// opens the full-size render.
+							if vid, ok := previews[r.Model.ID]; ok {
+								<a href={ versionPreviewURL(vid) }>
+									<img class="search-thumb"
+										src={ versionPreviewURL(vid) }
+										alt={ "Preview of " + r.Model.Name } />
+								</a>
+							}
+						</td>
 						<td>
 							<a href={ modelURL(r.Model.ID) }>{ r.Model.Name }</a>
 							if r.Model.Description != nil {

@@ -12,6 +12,7 @@
 package ingest
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"log/slog"
@@ -23,6 +24,7 @@ import (
 	"github.com/jrehkemper/3d-print-keeper/internal/errs"
 	"github.com/jrehkemper/3d-print-keeper/internal/format"
 	"github.com/jrehkemper/3d-print-keeper/internal/gcode"
+	"github.com/jrehkemper/3d-print-keeper/internal/preview"
 	"github.com/jrehkemper/3d-print-keeper/internal/storage"
 )
 
@@ -158,9 +160,17 @@ func (p *Pipeline) Import(ctx context.Context, path string, target Target) (Resu
 	// the source of truth, so a failed extraction or profile write is
 	// logged, never fatal — and the UI (issue 014) lets the user fill or
 	// correct the profile by hand.
+	//
+	// STL preview rendering (issue 68) follows the same contract: the mesh
+	// becomes a preview image on the version, best-effort — the archived
+	// STL is the source of truth, and a failed render only means the
+	// version has no preview.
 	result := Result{SHA256: sha, Size: size, Format: fileFormat, ModelID: modelID, VersionID: versionID, FileID: fileID}
-	if result.Format == "gcode" {
+	switch result.Format {
+	case "gcode":
 		p.recordGcodeProfile(ctx, result)
+	case "stl":
+		p.recordPreview(ctx, result)
 	}
 
 	return result, nil
@@ -192,6 +202,58 @@ func (p *Pipeline) recordGcodeProfile(ctx context.Context, result Result) {
 
 	if err := db.UpsertExtractedProfile(ctx, p.pool, result.FileID, profile); err != nil {
 		slog.Warn("ingest: store gcode profile", "file", result.FileID, "error", err)
+	}
+}
+
+// recordPreview renders the imported mesh to a preview image and points
+// the version at it (issue 68). Like recordGcodeProfile it runs after
+// the import transaction and is best-effort: it reads the blob back from
+// the store — the canonical content, not the caller's copy — renders it
+// with the standard-library-only renderer, stores the PNG through the
+// blob store (identical STLs dedup to one preview blob, ADR 0002), and
+// records blob row + version pointer in one small transaction. Every
+// failure path is a warning and a return — the import has already
+// succeeded, and the archived STL is the source of truth; a version
+// whose render failed simply has no preview.
+func (p *Pipeline) recordPreview(ctx context.Context, result Result) {
+	rc, err := p.store.Open(ctx, result.SHA256)
+	if err != nil {
+		slog.Warn("ingest: open blob for preview render", "file", result.FileID, "error", err)
+		return
+	}
+	defer func() { _ = rc.Close() }()
+
+	png, err := preview.Render(rc)
+	if err != nil {
+		slog.Warn("ingest: render STL preview", "file", result.FileID, "error", err)
+		return
+	}
+
+	sha, size, err := p.store.Put(ctx, bytes.NewReader(png))
+	if err != nil {
+		slog.Warn("ingest: store preview blob", "file", result.FileID, "error", err)
+		return
+	}
+
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		slog.Warn("ingest: begin preview transaction", "file", result.FileID, "error", err)
+		return
+	}
+	// Rollback is a no-op once Commit succeeded; it guarantees no partial
+	// transaction is left behind on any failure path below.
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if err := db.PutBlob(ctx, tx, sha, size); err != nil {
+		slog.Warn("ingest: insert preview blob row", "file", result.FileID, "error", err)
+		return
+	}
+	if err := db.SetVersionPreview(ctx, tx, result.VersionID, sha); err != nil {
+		slog.Warn("ingest: set version preview", "file", result.FileID, "error", err)
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		slog.Warn("ingest: commit preview", "file", result.FileID, "error", err)
 	}
 }
 

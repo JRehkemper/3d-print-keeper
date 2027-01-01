@@ -121,3 +121,21 @@ func InsertFileRow(ctx context.Context, tx pgx.Tx, versionID int64, blobSHA256, 
 	}
 	return id, nil
 }
+
+// SetVersionPreview points version versionID's preview at blob sha256
+// (issue 68). The blob's row must already exist — the ingest pipeline
+// inserts it with PutBlob in the same transaction before this call, and
+// the column's foreign key enforces that. A version id that matches no
+// row is an error: the caller took the id from this same transaction.
+func SetVersionPreview(ctx context.Context, tx pgx.Tx, versionID int64, blobSHA256 string) error {
+	tag, err := tx.Exec(ctx,
+		`UPDATE model_version SET preview_sha256 = $1 WHERE id = $2`,
+		blobSHA256, versionID)
+	if err != nil {
+		return fmt.Errorf("db: set version %d preview: %w", versionID, err)
+	}
+	if tag.RowsAffected() != 1 {
+		return fmt.Errorf("db: set version %d preview: no such version", versionID)
+	}
+	return nil
+}

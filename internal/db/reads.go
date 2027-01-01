@@ -32,15 +32,18 @@ type Model struct {
 	FileCount    int
 }
 
-// ModelVersion is a model_version row. Label and Notes are optional (NULL in
-// the schema).
+// ModelVersion is a model_version row. Label, Notes, and the preview are
+// optional (NULL in the schema). PreviewSHA256 is the blob of the version's
+// rendered preview image (issue 68): set when an STL import rendered a
+// preview, NULL for versions without one.
 type ModelVersion struct {
-	ID        int64
-	ModelID   int64
-	VersionNo int
-	Label     *string
-	Notes     *string
-	CreatedAt time.Time
+	ID            int64
+	ModelID       int64
+	VersionNo     int
+	Label         *string
+	Notes         *string
+	PreviewSHA256 *string
+	CreatedAt     time.Time
 }
 
 // File is a file row: which version holds it, the blob carrying its bytes,
@@ -155,11 +158,12 @@ func LookupModelByName(ctx context.Context, pool *pgxpool.Pool, name string) (in
 
 // ListVersions returns the versions of model modelID, newest first
 // (version_no DESC — the UNIQUE (model_id, version_no) index serves the
-// sort, ARCHITECTURE §4). A model without versions yields no rows and no
-// error.
+// sort, ARCHITECTURE §4), each with its preview blob hash (issue 68) —
+// nil where the version has no preview. A model without versions yields
+// no rows and no error.
 func ListVersions(ctx context.Context, pool *pgxpool.Pool, modelID int64) ([]ModelVersion, error) {
 	rows, err := pool.Query(ctx,
-		`SELECT id, model_id, version_no, label, notes, created_at
+		`SELECT id, model_id, version_no, label, notes, preview_sha256, created_at
 		 FROM model_version WHERE model_id = $1 ORDER BY version_no DESC`,
 		modelID)
 	if err != nil {
@@ -170,7 +174,7 @@ func ListVersions(ctx context.Context, pool *pgxpool.Pool, modelID int64) ([]Mod
 	var versions []ModelVersion
 	for rows.Next() {
 		var v ModelVersion
-		if err := rows.Scan(&v.ID, &v.ModelID, &v.VersionNo, &v.Label, &v.Notes, &v.CreatedAt); err != nil {
+		if err := rows.Scan(&v.ID, &v.ModelID, &v.VersionNo, &v.Label, &v.Notes, &v.PreviewSHA256, &v.CreatedAt); err != nil {
 			return nil, fmt.Errorf("db: scan version: %w", err)
 		}
 		versions = append(versions, v)
@@ -271,4 +275,55 @@ func GetFileOfModel(ctx context.Context, pool *pgxpool.Pool, modelID, fileID int
 		return File{}, fmt.Errorf("db: get file %d of model %d: %w", fileID, modelID, err)
 	}
 	return f, nil
+}
+
+// GetVersionPreview returns version versionID's preview blob hash
+// (issue 68). A version without a preview (NULL in the schema) yields
+// (nil, nil) — a state the caller handles, not an error; a missing id
+// yields a wrapped pgx.ErrNoRows.
+func GetVersionPreview(ctx context.Context, pool *pgxpool.Pool, versionID int64) (*string, error) {
+	var preview *string
+	err := pool.QueryRow(ctx,
+		`SELECT preview_sha256 FROM model_version WHERE id = $1`, versionID).
+		Scan(&preview)
+	if err != nil {
+		return nil, fmt.Errorf("db: get version %d preview: %w", versionID, err)
+	}
+	return preview, nil
+}
+
+// ListLatestVersionPreviews returns, for each model in modelIDs, the id
+// of that model's newest version that has a preview — the thumbnail
+// source of the search page (issue 68), whose endpoint is keyed by
+// version id. A newer version without a preview (e.g. a G-code
+// re-upload) does not blank the thumbnail: the newest version with a
+// preview wins. Models where no version has a preview are absent from
+// the map. An empty id slice yields an empty map and no query.
+func ListLatestVersionPreviews(ctx context.Context, pool *pgxpool.Pool, modelIDs []int64) (map[int64]int64, error) {
+	out := make(map[int64]int64, len(modelIDs))
+	if len(modelIDs) == 0 {
+		return out, nil
+	}
+	rows, err := pool.Query(ctx,
+		`SELECT DISTINCT ON (mv.model_id) mv.model_id, mv.id
+		 FROM model_version mv
+		 WHERE mv.model_id = ANY($1) AND mv.preview_sha256 IS NOT NULL
+		 ORDER BY mv.model_id, mv.version_no DESC`,
+		modelIDs)
+	if err != nil {
+		return nil, fmt.Errorf("db: list latest version previews: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var modelID, versionID int64
+		if err := rows.Scan(&modelID, &versionID); err != nil {
+			return nil, fmt.Errorf("db: scan latest preview: %w", err)
+		}
+		out[modelID] = versionID
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("db: list latest version previews: %w", err)
+	}
+	return out, nil
 }

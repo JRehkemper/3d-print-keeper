@@ -40,6 +40,11 @@ imports also extract the slicer's header metadata — printer, filament,
 nozzle, layer height, estimated time — and the model detail page shows it
 per file, with unknown fields marked; the profile can be corrected by hand
 on the same page, and a manual correction survives re-imports (issue 014).
+STL imports are rendered to a static isometric preview image — the
+standard library's renderer, no external dependencies — shown per version
+on the model detail page and as a thumbnail on the search results;
+identical STLs share one preview blob, and a render that fails never
+blocks the import (issue 68).
 Models can carry a source reference
 — a Thingiverse or Printables link with an optional note — set on the
 new-model form or edited on the model detail page and shown as a badge;
