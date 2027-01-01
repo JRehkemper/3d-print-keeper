@@ -2,9 +2,9 @@
 
 // This file holds the full-text search integration tests (issue 011;
 // ADR 0004): the four match surfaces (name, description, version
-// label/notes, tag name), the ranking order, the tag/format facets,
-// the G-code profile facets (issue 014: printer, filament, max print
-// time), the injection-inertness criterion, and the empty-query
+// label/notes, tag name), the ranking order, the tag/format/person
+// facets, the G-code profile facets (issue 014: printer, filament, max
+// print time), the injection-inertness criterion, and the empty-query
 // behaviour — against a real scratch database and blob store
 // (db.NewTestDB). Run them with `make test-integration`; when no
 // server is reachable they skip with a clear message
@@ -18,6 +18,7 @@ import (
 
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
 	"github.com/jrehkemper/3d-print-keeper/internal/gcode"
+	"github.com/jrehkemper/3d-print-keeper/internal/queue"
 	"github.com/jrehkemper/3d-print-keeper/internal/search"
 )
 
@@ -398,6 +399,77 @@ func TestSearchGcodeProfileFacets(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestSearchPersonFacet covers the person facet (issue 016): only the
+// models the named person has requested in the print queue come back,
+// the facet combines with q via AND, and the name matches exactly —
+// person names are UNIQUE (issue 010), so a differently-cased name is
+// not the same person and narrows to nothing.
+func TestSearchPersonFacet(t *testing.T) {
+	ctx := t.Context()
+	d := db.NewTestDB(ctx, t, "")
+	s := search.NewPostgres(d.Pool)
+	svc := queue.New(d.Pool)
+
+	benchyID := d.SeedModel(ctx, t, "Benchy")
+	wallID := d.SeedModel(ctx, t, "Wall Mount")
+
+	adaID, err := db.InsertPerson(ctx, d.Pool, "Ada", nil, nil)
+	if err != nil {
+		t.Fatalf("InsertPerson: %v", err)
+	}
+	graceID, err := db.InsertPerson(ctx, d.Pool, "Grace", nil, nil)
+	if err != nil {
+		t.Fatalf("InsertPerson: %v", err)
+	}
+
+	// Ada requests Benchy; Grace requests Wall Mount.
+	if _, err := svc.Create(ctx, benchyID, adaID, ""); err != nil {
+		t.Fatalf("Create Ada's request: %v", err)
+	}
+	if _, err := svc.Create(ctx, wallID, graceID, ""); err != nil {
+		t.Fatalf("Create Grace's request: %v", err)
+	}
+
+	t.Run("the facet alone", func(t *testing.T) {
+		results, err := s.Query(ctx, search.Options{Person: "Ada"})
+		if err != nil {
+			t.Fatalf("Query(Person=Ada): %v", err)
+		}
+		if len(results) != 1 || results[0].Model.Name != "Benchy" {
+			t.Errorf("Query(Person=Ada) = %+v, want exactly Benchy", results)
+		}
+	})
+
+	t.Run("query and person combine with AND", func(t *testing.T) {
+		results, err := s.Query(ctx, search.Options{Query: "wall", Person: "Ada"})
+		if err != nil {
+			t.Fatalf("Query(wall, Person=Ada): %v", err)
+		}
+		if len(results) != 0 {
+			t.Errorf("Query(wall, Person=Ada) = %+v, want none (Ada never requested Wall Mount)", results)
+		}
+		results, err = s.Query(ctx, search.Options{Query: "wall", Person: "Grace"})
+		if err != nil {
+			t.Fatalf("Query(wall, Person=Grace): %v", err)
+		}
+		if len(results) != 1 || results[0].Model.Name != "Wall Mount" {
+			t.Errorf("Query(wall, Person=Grace) = %+v, want exactly Wall Mount", results)
+		}
+	})
+
+	t.Run("an unknown or differently-cased name matches nothing", func(t *testing.T) {
+		for _, name := range []string{"ada", "Nobody"} {
+			results, err := s.Query(ctx, search.Options{Person: name})
+			if err != nil {
+				t.Fatalf("Query(Person=%q): %v", name, err)
+			}
+			if len(results) != 0 {
+				t.Errorf("Query(Person=%q) = %+v, want none", name, results)
+			}
+		}
+	})
 }
 
 // TestSearchInjectionIsInert covers the acceptance criterion "query is

@@ -47,6 +47,11 @@ type Options struct {
 	// ?time_max= facet of issue 014). Zero ⇒ no condition; a NULL
 	// estimate never matches.
 	TimeMax time.Duration
+	// Person narrows to models the named person has requested in the
+	// print queue (issue 016). Person names are UNIQUE (issue 010), so
+	// an exact match is the facet's contract; empty ⇒ no person
+	// condition.
+	Person string
 }
 
 // Result is one search hit.
@@ -135,10 +140,10 @@ func (s *Postgres) Query(ctx context.Context, opts Options) ([]Result, error) {
 // was given; the caller appends the rank column to the scan when it is.
 //
 // The fragments and their parameters are assembled in a fixed order
-// (query, tag, format, printer, filament, time max), so each placeholder
-// number is known as the fragment is appended. A fragment that is not
-// added means its parameter is never sent — PostgreSQL cannot infer the
-// type of a parameter a statement does not use.
+// (query, tag, format, printer, filament, time max, person), so each
+// placeholder number is known as the fragment is appended. A fragment
+// that is not added means its parameter is never sent — PostgreSQL
+// cannot infer the type of a parameter a statement does not use.
 func buildQuery(opts Options) (query string, args []any, ranked bool) {
 	q := strings.TrimSpace(opts.Query)
 	tag := strings.ToLower(strings.TrimSpace(opts.Tag))
@@ -146,9 +151,10 @@ func buildQuery(opts Options) (query string, args []any, ranked bool) {
 	printer := strings.ToLower(strings.TrimSpace(opts.Printer))
 	filament := strings.ToLower(strings.TrimSpace(opts.Filament))
 	timeMax := opts.TimeMax // zero or negative ⇒ no condition
+	person := strings.TrimSpace(opts.Person)
 
 	var conds []string
-	args = make([]any, 0, 6)
+	args = make([]any, 0, 7)
 	rankSelect := ""
 	order := "m.name ASC, m.id ASC"
 
@@ -214,6 +220,15 @@ func buildQuery(opts Options) (query string, args []any, ranked bool) {
 			SELECT 1 FROM file f JOIN model_version v ON v.id = f.version_id
 				JOIN gcode_profile gp ON gp.file_id = f.id
 			WHERE v.model_id = m.id AND gp.est_print_time <= $%d)`, len(args)))
+	}
+	// The person facet (issue 016) matches the requester's name exactly
+	// — person names are UNIQUE — over any print request, terminal or
+	// not (a cancelled request still names who wanted the print).
+	if person != "" {
+		args = append(args, person)
+		conds = append(conds, fmt.Sprintf(`EXISTS (
+			SELECT 1 FROM print_request pr JOIN person p ON p.id = pr.person_id
+			WHERE pr.model_id = m.id AND p.name = $%d)`, len(args)))
 	}
 
 	// The same projection the model pages use (name, description, source,

@@ -18,6 +18,7 @@ import (
 
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
 	"github.com/jrehkemper/3d-print-keeper/internal/gcode"
+	"github.com/jrehkemper/3d-print-keeper/internal/queue"
 )
 
 // TestSearchPage covers the page end to end: the empty query lists
@@ -25,7 +26,7 @@ import (
 // surfaces), the facets narrow and combine with the query, "nothing
 // matched" is a friendly empty state and never an error, an injection
 // attempt is inert at the HTTP level, and the form echoes the current
-// q/tag/format back.
+// q/tag/format/person back.
 func TestSearchPage(t *testing.T) {
 	ctx := t.Context()
 	h, d := archiveHandler(t)
@@ -51,6 +52,16 @@ func TestSearchPage(t *testing.T) {
 	}
 	if err := db.AssignTag(ctx, d.Pool, shelfID, tagID); err != nil {
 		t.Fatalf("AssignTag: %v", err)
+	}
+
+	// Ada requests Benchy in the print queue — the person facet's
+	// subject (issue 016).
+	adaID, err := db.InsertPerson(ctx, d.Pool, "Ada", nil, nil)
+	if err != nil {
+		t.Fatalf("InsertPerson: %v", err)
+	}
+	if _, err := queue.New(d.Pool).Create(ctx, benchyID, adaID, ""); err != nil {
+		t.Fatalf("Create Ada's request: %v", err)
 	}
 
 	t.Run("empty query lists every model", func(t *testing.T) {
@@ -129,6 +140,17 @@ func TestSearchPage(t *testing.T) {
 					">Benchy</a>", ">Garage Shelf Bracket</a>",
 				},
 			},
+			{
+				name:     "person facet",
+				path:     "/search/?person=Ada",
+				contains: []string{">Benchy</a>"},
+				lacks:    []string{">Garage Shelf Bracket</a>"},
+			},
+			{
+				name:  "query and person combine with AND",
+				path:  "/search/?q=shelf&person=Ada",
+				lacks: []string{">Benchy</a>", ">Garage Shelf Bracket</a>"},
+			},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -180,12 +202,13 @@ func TestSearchPage(t *testing.T) {
 	})
 
 	t.Run("the form echoes the current query and facets", func(t *testing.T) {
-		rec := get(t, h, "/search/?q=benchy&tag=shelf&format=gcode")
+		rec := get(t, h, "/search/?q=benchy&tag=shelf&format=gcode&person=Ada")
 		body := rec.Body.String()
 		for _, want := range []string{
 			`value="benchy"`,
 			`<option selected value="shelf">`,
 			`<option selected value="gcode">`,
+			`<option selected value="Ada">`,
 		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("form lacks %q: %s", want, body)

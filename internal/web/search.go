@@ -14,15 +14,17 @@ import (
 // GET /search (and /search/) runs the archive's full-text search over
 // model names, descriptions, version labels/notes, and tag names, with
 // tag and format facets — and the G-code profile facets of issue 014
-// (printer, filament, max print time). The handler talks to the
+// (printer, filament, max print time) and the person facet of issue
+// 016. The handler talks to the
 // search.Search seam — never to the FTS implementation — so a
 // semantic-search backend can replace it without touching this file.
 
 // handleSearch serves GET /search (and /search/): the search page. The
-// ?q= text and the ?tag=/?format= facets go through deps.Search (issue
-// 011); the ?printer=/?filament=/?time_max= facets of issue 014 join
-// them. The facet forms' choices — every tag and every seeded format —
-// come from the query layer. An empty q shows all models (the
+// ?q= text and the ?tag=/?format=/?person= facets go through deps.Search
+// (issue 011; the person facet lands with issue 016); the
+// ?printer=/?filament=/?time_max= facets of issue 014 join them. The
+// facet forms' choices — every tag, every seeded format, and every
+// person — come from the query layer. An empty q shows all models (the
 // documented choice of the issue); a search failure is logged and
 // answered with the 500 page, while "nothing matched" is a friendly
 // empty state, never an error.
@@ -36,6 +38,7 @@ func handleSearch(deps Deps) http.HandlerFunc {
 		filament := strings.TrimSpace(query.Get("filament"))
 		timeMaxRaw := strings.TrimSpace(query.Get("time_max"))
 		timeMax := timeMaxFromQuery(timeMaxRaw)
+		person := strings.TrimSpace(query.Get("person"))
 
 		results, err := deps.Search.Query(r.Context(), search.Options{
 			Query:    q,
@@ -44,16 +47,18 @@ func handleSearch(deps Deps) http.HandlerFunc {
 			Printer:  printer,
 			Filament: filament,
 			TimeMax:  timeMax,
+			Person:   person,
 		})
 		if err != nil {
 			slog.Error("web: search models", "q", q, "tag", tag, "format", format,
-				"printer", printer, "filament", filament, "time_max", timeMaxRaw, "error", err)
+				"printer", printer, "filament", filament, "time_max", timeMaxRaw,
+				"person", person, "error", err)
 			renderPage(w, r, http.StatusInternalServerError, "Search", InternalError())
 			return
 		}
 
-		// The forms' choices: every tag (issue 009) and every seeded
-		// file format.
+		// The forms' choices: every tag (issue 009), every seeded
+		// file format, and every person (issue 016).
 		tags, err := db.ListTags(r.Context(), deps.Pool)
 		if err != nil {
 			slog.Error("web: list tags", "error", err)
@@ -66,8 +71,14 @@ func handleSearch(deps Deps) http.HandlerFunc {
 			renderPage(w, r, http.StatusInternalServerError, "Search", InternalError())
 			return
 		}
+		people, err := db.ListPeople(r.Context(), deps.Pool)
+		if err != nil {
+			slog.Error("web: list people", "error", err)
+			renderPage(w, r, http.StatusInternalServerError, "Search", InternalError())
+			return
+		}
 
-		renderPage(w, r, 0, "Search", SearchPage(results, q, tag, format, printer, filament, timeMaxRaw, tags, formats))
+		renderPage(w, r, 0, "Search", SearchPage(results, q, tag, format, printer, filament, timeMaxRaw, person, tags, formats, people))
 	}
 }
 
