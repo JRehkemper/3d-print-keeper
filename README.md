@@ -28,10 +28,13 @@ on app startup, and brings the stack up. Then open
 page, the model pages (`/models/`, `/models/{id}`) with their upload forms
 (`/models/new`, `/models/{id}/versions/new`), the people pages
 (`/people/`), the tag list (`/tags/`) with the model list's `?tag=`
-filter, the search page (`/search/`) with full-text ranking and tag/format
-facets plus the G-code profile facets — printer, filament, max print time
-(issues 011 and 014; ADR 0004), the section navigation (Queue is a visible
-stub until its issue lands), and a health endpoint at `/api/v1/healthz`
+filter, the search page (`/search/`) with full-text ranking and tag/format/
+person facets plus the G-code profile facets — printer, filament, max print
+time (issues 011, 014, and 016; ADR 0004), the print queue page (`/queue/`) —
+requests listed by status (default: the open ones), created through the
+new-request form, moved through the lifecycle by status buttons (htmx,
+with plain form posts as the no-JS fallback), and matched against the
+G-code that was used (issue 016) — and a health endpoint at `/api/v1/healthz`
 (machine-facing endpoints are versioned under `/api/v1/`, ADR 0009). G-code
 imports also extract the slicer's header metadata — printer, filament,
 nozzle, layer height, estimated time — and the model detail page shows it
@@ -40,7 +43,9 @@ on the same page, and a manual correction survives re-imports (issue 014).
 Models can carry a source reference
 — a Thingiverse or Printables link with an optional note — set on the
 new-model form or edited on the model detail page and shown as a badge;
-bookmarks only, the archive never fetches from the site.
+bookmarks only, the archive never fetches from the site. The model detail
+page also lists the model's open print requests, with a pointer to the
+queue page (issue 016).
 
 Notes for local use:
 
