@@ -1,7 +1,8 @@
 // Command keeper is the 3D Print Keeper application: an HTTP server that
 // archives 3D-printing files. Migrations run automatically on serve startup
 // (ADR 0008) and manually via the migrate subcommand; import archives a
-// file into the store (issue 005); backup is a stub until issue 018 lands.
+// file into the store (issue 005); backup and restore rebuild the
+// archive pair — database dump plus blob tar (issue 018).
 package main
 
 import (
@@ -17,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jrehkemper/3d-print-keeper/internal/backup"
 	"github.com/jrehkemper/3d-print-keeper/internal/config"
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
 	"github.com/jrehkemper/3d-print-keeper/internal/ingest"
@@ -36,10 +38,10 @@ func main() {
 }
 
 // run dispatches the subcommand. It returns a non-nil error for a missing
-// subcommand, an unknown one, or a not-yet-implemented one.
+// subcommand, an unknown one, or a failed run.
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("keeper: missing subcommand (try: keeper serve|migrate|import|backup)")
+		return errors.New("keeper: missing subcommand (try: keeper serve|migrate|import|backup|restore)")
 	}
 	switch args[0] {
 	case "serve":
@@ -49,7 +51,9 @@ func run(ctx context.Context, args []string) error {
 	case "import":
 		return importCmd(ctx, args[1:])
 	case "backup":
-		return fmt.Errorf("keeper backup: not implemented yet")
+		return backupCmd(ctx, args[1:])
+	case "restore":
+		return restoreCmd(ctx, args[1:])
 	default:
 		return fmt.Errorf("keeper: unknown subcommand %q", args[0])
 	}
@@ -325,4 +329,152 @@ func parseImportArgs(args []string) (string, ingest.Target, error) {
 	}
 
 	return path, target, nil
+}
+
+// backupCmd implements "keeper backup [--out DIR]" (issue 018): write a
+// backup pair — a pg_dump of the database plus a tar.gz of the blob
+// store, both timestamped — under the backup directory, and print the
+// paths and sizes written. The directory is BACKUP_DIR (config.LoadCLI)
+// unless --out DIR overrides it; one of the two is required. The
+// PostgreSQL 18 client tools (pg_dump, psql) must be on PATH — the app
+// image ships them.
+func backupCmd(ctx context.Context, args []string) error {
+	outDir, err := parseBackupArgs(args)
+	if err != nil {
+		return fmt.Errorf("keeper backup: %w", err)
+	}
+
+	cfg, err := config.LoadCLI()
+	if err != nil {
+		return fmt.Errorf("keeper backup: %w", err)
+	}
+	if outDir == "" {
+		outDir = cfg.BackupDir
+	}
+	if outDir == "" {
+		return errors.New("keeper backup: no backup directory: set BACKUP_DIR or pass --out DIR")
+	}
+
+	dumpPath, archivePath, err := backup.Backup(ctx, cfg.DatabaseURL, cfg.DataDir, outDir)
+	if err != nil {
+		return fmt.Errorf("keeper backup: %w", err)
+	}
+
+	// The issue's contract: print what was written.
+	dumpSize, err := fileSize(dumpPath)
+	if err != nil {
+		return fmt.Errorf("keeper backup: %w", err)
+	}
+	archiveSize, err := fileSize(archivePath)
+	if err != nil {
+		return fmt.Errorf("keeper backup: %w", err)
+	}
+	fmt.Printf("backup written to %s:\n  %s (%d bytes)\n  %s (%d bytes)\n", outDir, dumpPath, dumpSize, archivePath, archiveSize)
+	return nil
+}
+
+// parseBackupArgs parses "keeper backup [--out DIR]": at most one
+// --out <dir> with a non-empty value, and no positional arguments.
+// Misuse is reported before the environment is consulted.
+func parseBackupArgs(args []string) (string, error) {
+	var out string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch arg {
+		case "--out":
+			if out != "" {
+				return "", errors.New("--out given more than once")
+			}
+			if i+1 >= len(args) {
+				return "", errors.New("--out needs a directory")
+			}
+			if strings.TrimSpace(args[i+1]) == "" {
+				return "", errors.New("--out: directory must not be empty")
+			}
+			out = args[i+1]
+			i++
+		default:
+			if strings.HasPrefix(arg, "-") {
+				return "", fmt.Errorf("unknown flag %q", arg)
+			}
+			return "", fmt.Errorf("unexpected argument %q (backup takes no positional arguments)", arg)
+		}
+	}
+	return out, nil
+}
+
+// restoreCmd implements "keeper restore --from DIR --confirm" (issue
+// 018): rebuild the database and the blob store from the newest backup
+// pair in DIR. The run is destructive by design; --confirm is required
+// and checked before anything is read or written — without it the
+// command refuses. Config comes from the environment (config.LoadCLI:
+// DATABASE_URL, DATA_DIR). Stop the app while restoring.
+func restoreCmd(ctx context.Context, args []string) error {
+	dir, confirm, err := parseRestoreArgs(args)
+	if err != nil {
+		return fmt.Errorf("keeper restore: %w", err)
+	}
+	if !confirm {
+		return errors.New("keeper restore: --confirm is required — restore overwrites the database and the blob store")
+	}
+
+	cfg, err := config.LoadCLI()
+	if err != nil {
+		return fmt.Errorf("keeper restore: %w", err)
+	}
+
+	if err := backup.Restore(ctx, cfg.DatabaseURL, cfg.DataDir, dir, true); err != nil {
+		return fmt.Errorf("keeper restore: %w", err)
+	}
+	fmt.Printf("restored database and blob store from %s\n", dir)
+	return nil
+}
+
+// parseRestoreArgs parses "keeper restore --from DIR --confirm":
+// exactly one --from <dir> (non-empty) and the --confirm flag. The
+// confirm gate is the caller's job (after parsing, so argument errors
+// come first); Restore re-checks it for library users. Misuse is
+// reported before the environment is consulted.
+func parseRestoreArgs(args []string) (string, bool, error) {
+	var (
+		dir     string
+		confirm bool
+	)
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch arg {
+		case "--from":
+			if dir != "" {
+				return "", false, errors.New("--from given more than once")
+			}
+			if i+1 >= len(args) {
+				return "", false, errors.New("--from needs a directory")
+			}
+			if strings.TrimSpace(args[i+1]) == "" {
+				return "", false, errors.New("--from: directory must not be empty")
+			}
+			dir = args[i+1]
+			i++
+		case "--confirm":
+			confirm = true // repeating it is harmless
+		default:
+			if strings.HasPrefix(arg, "-") {
+				return "", false, fmt.Errorf("unknown flag %q", arg)
+			}
+			return "", false, fmt.Errorf("unexpected argument %q (restore takes only --from and --confirm)", arg)
+		}
+	}
+	if dir == "" {
+		return "", false, errors.New("missing --from DIR (usage: keeper restore --from DIR --confirm)")
+	}
+	return dir, confirm, nil
+}
+
+// fileSize returns the size in bytes of the file at path.
+func fileSize(path string) (int64, error) {
+	info, err := os.Stat(path) // #nosec G703 -- path is a timestamped pair name under the operator's backup dir, written by this very run
+	if err != nil {
+		return 0, err
+	}
+	return info.Size(), nil
 }

@@ -286,9 +286,16 @@ docker-compose.yml
 
 - Migrations run automatically on every `keeper serve` startup (idempotent,
   ADR 0008); the `keeper migrate` subcommand remains for manual `down`/`status`.
-- Backup/restore (issue 018): `keeper backup` = `pg_dump` (the postgres
-  image ships the client tools) + tar of the blob dir → timestamped archive;
-  `keeper restore` requires an explicit confirmation flag.
+- Backup/restore (issue 018): `keeper backup` writes a pair under
+  `BACKUP_DIR` — `pg_dump --clean --if-exists` (the app image carries
+  the PostgreSQL 18 client tools) plus a `tar.gz` of the blob store —
+  named `keeper-<UTC timestamp>`. `keeper restore --from DIR --confirm`
+  rebuilds from the newest pair: blobs unpacked, then the dump applied
+  with `ON_ERROR_STOP` — destructive by design, `--confirm` is the
+  gate. Stop the app while restoring; schedule with cron
+  (`docker compose exec app keeper backup`) — no scheduler is built.
+  Incremental backups, offsite upload, and retention automation are
+  future work.
 - Config is env-only; `internal/config` validates at startup with clear
   errors. No config files, no secrets in the repo.
 

@@ -72,10 +72,12 @@ func Load() (Config, error) {
 	return cfg, nil
 }
 
-// LoadCLI loads the settings the CLI subcommands need (import today,
-// backup later): DATABASE_URL and DATA_DIR are required; UPLOAD_MAX_BYTES
-// optionally overrides the default upload cap. Serve-only settings such as
-// LISTEN_ADDR are not required — see Load.
+// LoadCLI loads the settings the CLI subcommands need (import, backup,
+// restore): DATABASE_URL and DATA_DIR are required; UPLOAD_MAX_BYTES
+// optionally overrides the default upload cap; BACKUP_DIR optionally
+// names the backup output directory (keeper backup requires it or
+// --out DIR). Serve-only settings such as LISTEN_ADDR are not required
+// — see Load.
 func LoadCLI() (Config, error) {
 	var cfg Config
 
@@ -95,6 +97,7 @@ func LoadCLI() (Config, error) {
 	}
 	cfg.UploadMaxBytes = maxBytes
 
+	cfg.BackupDir = os.Getenv("BACKUP_DIR")
 	return cfg, nil
 }
 
