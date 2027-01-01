@@ -66,6 +66,10 @@ type Deps struct {
 //     and POST to it attaches the uploaded files to the model (issue 008);
 //   - POST /models/{id}/source saves or clears a model's source reference
 //     (issue 017 — the form lives on the detail page);
+//   - POST /models/{id}/files/{fileID}/profile saves a G-code file's
+//     profile as 'manual' (issue 014 — the detail page's per-file edit
+//     form; HTMX swaps the profile line in place, the plain post is the
+//     no-JS fallback);
 //   - GET /tags and GET /tags/ list the tags with their usage counts and
 //     a create form; POST /tags/new creates one (issue 009);
 //   - POST /models/{id}/tags/assign and POST /models/{id}/tags/remove
@@ -109,6 +113,10 @@ func Handler(deps Deps) http.Handler {
 	// The source reference form (issue 017): the detail page's Source
 	// section posts here to save or clear the model's source link.
 	mux.HandleFunc("POST /models/{id}/source", handleSourceSave(deps))
+	// The G-code profile edit form (issue 014): the detail page's
+	// per-file form posts here; the file must belong to the model in
+	// the URL.
+	mux.HandleFunc("POST /models/{id}/files/{fileID}/profile", handleProfileSave(deps))
 	mux.HandleFunc("GET /api/v1/files/{id}/download", handleFileDownload(deps))
 	// The search page (issue 011): {$} matches "/search" and "/search/"
 	// exactly, like the models and people routes; the nav link points at

@@ -98,6 +98,51 @@ func GetGcodeProfile(ctx context.Context, pool *pgxpool.Pool, fileID int64) (*Gc
 	return &p, nil
 }
 
+// UpsertManualProfile stores fileID's gcode_profile as a 'manual' row
+// (issue 014): it inserts the row when the file has none — the "fill in
+// by hand" case — and overwrites every field, and the provenance, when
+// one exists. Profile's zero values mean "the form left this field
+// empty" and map to NULL columns, like everywhere in this package.
+//
+// Unlike UpsertExtractedProfile this write always wins: no WHERE clause
+// guards the conflict update, because a human's correction is the source
+// of truth (ADR 0005) — extraction, meanwhile, never overwrites a manual
+// row. A missing file is rejected by the foreign key, as in
+// UpsertExtractedProfile.
+func UpsertManualProfile(ctx context.Context, pool *pgxpool.Pool, fileID int64, p gcode.Profile) error {
+	_, err := pool.Exec(ctx, `
+		INSERT INTO gcode_profile (file_id, slicer, slicer_version, printer, filament,
+			nozzle_diameter_mm, layer_height_mm, est_print_time, filament_length_mm,
+			layer_count, source, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'manual', now())
+		ON CONFLICT (file_id) DO UPDATE SET
+			slicer             = EXCLUDED.slicer,
+			slicer_version     = EXCLUDED.slicer_version,
+			printer            = EXCLUDED.printer,
+			filament           = EXCLUDED.filament,
+			nozzle_diameter_mm = EXCLUDED.nozzle_diameter_mm,
+			layer_height_mm    = EXCLUDED.layer_height_mm,
+			est_print_time     = EXCLUDED.est_print_time,
+			filament_length_mm = EXCLUDED.filament_length_mm,
+			layer_count        = EXCLUDED.layer_count,
+			source             = 'manual',
+			updated_at         = now()`,
+		fileID,
+		strOrNull(p.Slicer),
+		strOrNull(p.SlicerVersion),
+		strOrNull(p.Printer),
+		strOrNull(p.Filament),
+		floatOrNull(p.NozzleDiameterMM),
+		floatOrNull(p.LayerHeightMM),
+		durationOrNull(p.EstPrintTime),
+		int64OrNull(p.FilamentLengthMM),
+		intOrNull(p.LayerCount))
+	if err != nil {
+		return fmt.Errorf("db: upsert manual gcode profile for file %d: %w", fileID, err)
+	}
+	return nil
+}
+
 // The *OrNull helpers map gcode.Profile's zero values — "the slicer did
 // not expose this field" — to NULL columns. Reads go the other way: a
 // nil pointer in GcodeProfile is a NULL column.

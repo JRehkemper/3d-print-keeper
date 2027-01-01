@@ -3,17 +3,21 @@
 // This file holds the full-text search integration tests (issue 011;
 // ADR 0004): the four match surfaces (name, description, version
 // label/notes, tag name), the ranking order, the tag/format facets,
-// the injection-inertness criterion, and the empty-query behaviour —
-// against a real scratch database and blob store (db.NewTestDB). Run
-// them with `make test-integration`; when no server is reachable they
-// skip with a clear message (docs/GUIDELINES.md, "Testing").
+// the G-code profile facets (issue 014: printer, filament, max print
+// time), the injection-inertness criterion, and the empty-query
+// behaviour — against a real scratch database and blob store
+// (db.NewTestDB). Run them with `make test-integration`; when no
+// server is reachable they skip with a clear message
+// (docs/GUIDELINES.md, "Testing").
 package search_test
 
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
+	"github.com/jrehkemper/3d-print-keeper/internal/gcode"
 	"github.com/jrehkemper/3d-print-keeper/internal/search"
 )
 
@@ -217,6 +221,164 @@ func TestSearchFacets(t *testing.T) {
 			name: "query and format combine with AND",
 			opts: search.Options{Query: "benchy", Format: "stl"},
 			want: []string{"Benchy"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			results, err := s.Query(ctx, tt.opts)
+			if err != nil {
+				t.Fatalf("Query(%+v): %v", tt.opts, err)
+			}
+			if len(results) != len(tt.want) {
+				t.Fatalf("Query(%+v) returned %d results, want %d", tt.opts, len(results), len(tt.want))
+			}
+			for i, name := range tt.want {
+				if results[i].Model.Name != name {
+					t.Errorf("result %d = %q, want %q", i, results[i].Model.Name, name)
+				}
+			}
+		})
+	}
+}
+
+// TestSearchGcodeProfileFacets covers issue 014's facets: Printer,
+// Filament, and TimeMax narrow to models whose files carry a G-code
+// profile matching the value — case-insensitively for the text facets,
+// "no longer than" for the duration — and combine with q and the other
+// facets. Two NULL-exclusion cases pin the acceptance criterion "NULL
+// metadata fields are excluded from facet matches": a profile column
+// that is NULL never matches an equality or range comparison, and a
+// file without a profile row never matches any profile facet.
+func TestSearchGcodeProfileFacets(t *testing.T) {
+	ctx := t.Context()
+	d := db.NewTestDB(ctx, t, "")
+	s := search.NewPostgres(d.Pool)
+
+	// m1: MK4S / PLA, 1h estimate.
+	m1 := d.SeedModel(ctx, t, "Fast Bracket")
+	v1 := d.SeedVersion(ctx, t, m1, 1, "")
+	f1, _ := d.SeedFile(ctx, t, v1, "fast.gcode", "gcode", "; gcode bytes")
+	if err := db.UpsertExtractedProfile(ctx, d.Pool, f1, gcode.Profile{
+		Printer: "MK4S", Filament: "PLA", EstPrintTime: time.Hour,
+	}); err != nil {
+		t.Fatalf("seed profile m1: %v", err)
+	}
+
+	// m2: MK3S / PETG, 5h estimate, tag "shelf".
+	m2 := d.SeedModel(ctx, t, "Slow Bracket")
+	v2 := d.SeedVersion(ctx, t, m2, 1, "")
+	f2, _ := d.SeedFile(ctx, t, v2, "slow.gcode", "gcode", "; gcode bytes")
+	if err := db.UpsertExtractedProfile(ctx, d.Pool, f2, gcode.Profile{
+		Printer: "MK3S", Filament: "PETG", EstPrintTime: 5 * time.Hour,
+	}); err != nil {
+		t.Fatalf("seed profile m2: %v", err)
+	}
+	tagID, err := db.InsertTag(ctx, d.Pool, "shelf", nil)
+	if err != nil {
+		t.Fatalf("InsertTag: %v", err)
+	}
+	if err := db.AssignTag(ctx, d.Pool, m2, tagID); err != nil {
+		t.Fatalf("AssignTag: %v", err)
+	}
+
+	// m3: a G-code file whose profile carries no printer and no print
+	// time (the slicer exposed neither) — the printer and time facets
+	// must not match it, while the filament facet does.
+	m3 := d.SeedModel(ctx, t, "Partial Bracket")
+	v3 := d.SeedVersion(ctx, t, m3, 1, "")
+	f3, _ := d.SeedFile(ctx, t, v3, "partial.gcode", "gcode", "; gcode bytes")
+	if err := db.UpsertExtractedProfile(ctx, d.Pool, f3, gcode.Profile{
+		Filament: "ABS",
+	}); err != nil {
+		t.Fatalf("seed profile m3: %v", err)
+	}
+
+	// m4: a G-code file with no profile row at all — extraction stored
+	// nothing; no profile facet may match it.
+	m4 := d.SeedModel(ctx, t, "Plain Bracket")
+	v4 := d.SeedVersion(ctx, t, m4, 1, "")
+	d.SeedFile(ctx, t, v4, "plain.gcode", "gcode", "; gcode bytes")
+
+	tests := []struct {
+		name string
+		opts search.Options
+		want []string // model names expected, in order
+	}{
+		{
+			name: "printer facet alone",
+			opts: search.Options{Printer: "MK4S"},
+			want: []string{"Fast Bracket"},
+		},
+		{
+			name: "printer facet is case-insensitive",
+			opts: search.Options{Printer: "mk4s"},
+			want: []string{"Fast Bracket"},
+		},
+		{
+			name: "printer facet excludes NULL printer columns",
+			opts: search.Options{Printer: "MK3S"},
+			want: []string{"Slow Bracket"},
+		},
+		{
+			name: "filament facet alone",
+			opts: search.Options{Filament: "PLA"},
+			want: []string{"Fast Bracket"},
+		},
+		{
+			name: "filament facet matches the partial profile",
+			opts: search.Options{Filament: "ABS"},
+			want: []string{"Partial Bracket"},
+		},
+		{
+			name: "time max facet: 2h keeps the 1h file only",
+			opts: search.Options{TimeMax: 2 * time.Hour},
+			want: []string{"Fast Bracket"},
+		},
+		{
+			name: "time max facet: 6h keeps both timed files",
+			opts: search.Options{TimeMax: 6 * time.Hour},
+			want: []string{"Fast Bracket", "Slow Bracket"},
+		},
+		{
+			name: "time max excludes NULL estimates and profile-less files",
+			opts: search.Options{TimeMax: time.Hour},
+			want: []string{"Fast Bracket"},
+		},
+		{
+			name: "zero time max is no condition",
+			opts: search.Options{TimeMax: 0},
+			want: []string{"Fast Bracket", "Partial Bracket", "Plain Bracket", "Slow Bracket"},
+		},
+		{
+			name: "negative time max is no condition",
+			opts: search.Options{TimeMax: -time.Hour},
+			want: []string{"Fast Bracket", "Partial Bracket", "Plain Bracket", "Slow Bracket"},
+		},
+		{
+			name: "printer and time max combine with AND",
+			opts: search.Options{Printer: "MK4S", TimeMax: 2 * time.Hour},
+			want: []string{"Fast Bracket"},
+		},
+		{
+			name: "query and printer facet combine with AND",
+			opts: search.Options{Query: "slow", Printer: "MK3S"},
+			want: []string{"Slow Bracket"},
+		},
+		{
+			name: "query match without the facet is dropped",
+			opts: search.Options{Query: "fast", Printer: "MK3S"},
+			want: nil,
+		},
+		{
+			name: "printer facet and tag combine",
+			opts: search.Options{Printer: "MK3S", Tag: "shelf"},
+			want: []string{"Slow Bracket"},
+		},
+		{
+			name: "query match on a profile-less file with a facet is dropped",
+			opts: search.Options{Query: "plain", Printer: "MK4S"},
+			want: nil,
 		},
 	}
 

@@ -9,11 +9,11 @@ import (
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
 )
 
-// TestGcodeProfileLine covers the detail page's profile rendering
+// TestGcodeProfileText covers the detail page's profile rendering
 // (issue 013): the full line, the "—" placeholder for fields the
 // slicer did not expose, the slicer-without-version case, and the
 // nil-profile note.
-func TestGcodeProfileLine(t *testing.T) {
+func TestGcodeProfileText(t *testing.T) {
 	tests := []struct {
 		name string
 		p    *db.GcodeProfile
@@ -68,8 +68,8 @@ func TestGcodeProfileLine(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := gcodeProfileLine(tt.p); got != tt.want {
-				t.Errorf("gcodeProfileLine() = %q, want %q", got, tt.want)
+			if got := gcodeProfileText(tt.p); got != tt.want {
+				t.Errorf("gcodeProfileText() = %q, want %q", got, tt.want)
 			}
 		})
 	}

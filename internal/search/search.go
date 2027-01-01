@@ -9,16 +9,16 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
 )
 
 // Options are the search parameters. Extensible by design: future facets
-// (printer, filament, print-time range — issue 014; person — issue 016)
-// are new fields here, never a changed interface. Every field is optional;
-// an empty field means "no condition", and the conditions combine with
-// AND.
+// (person — issue 016) are new fields here, never a changed interface.
+// Every field is optional; an empty field means "no condition", and the
+// conditions combine with AND.
 type Options struct {
 	// Query is the search text, in PostgreSQL's websearch syntax: bare
 	// words are ANDed, "quoted phrases" match exactly, "or" unions, and a
@@ -32,6 +32,21 @@ type Options struct {
 	// Format narrows to models with at least one file of exactly this
 	// format (of any version). Empty ⇒ no format condition.
 	Format string
+	// Printer narrows to models with at least one file whose G-code
+	// profile (issue 013) names this printer, matched
+	// case-insensitively — the printer facet of issue 014. Empty ⇒ no
+	// condition. A file without a profile, or with a NULL printer
+	// column, never matches (equality against NULL is never true).
+	Printer string
+	// Filament narrows to models with at least one file whose G-code
+	// profile names this filament, matched case-insensitively (issue
+	// 014's facet). Empty ⇒ no condition. NULL profiles never match.
+	Filament string
+	// TimeMax narrows to models with at least one file whose G-code
+	// profile estimates a print time no longer than this duration (the
+	// ?time_max= facet of issue 014). Zero ⇒ no condition; a NULL
+	// estimate never matches.
+	TimeMax time.Duration
 }
 
 // Result is one search hit.
@@ -83,17 +98,57 @@ var _ Search = (*Postgres)(nil)
 // (issue 011's injection criterion) is inert: websearch_to_tsquery parses
 // it as text, and the facets compare against it as text.
 func (s *Postgres) Query(ctx context.Context, opts Options) ([]Result, error) {
+	query, args, ranked := buildQuery(opts)
+
+	rows, err := s.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("search: query models: %w", err)
+	}
+	defer rows.Close()
+
+	var results []Result
+	for rows.Next() {
+		var r Result
+		scan := []any{
+			&r.Model.ID, &r.Model.Name, &r.Model.Description,
+			&r.Model.SourceSite, &r.Model.SourceURL, &r.Model.UpdatedAt,
+			&r.Model.VersionCount, &r.Model.FileCount,
+		}
+		if ranked {
+			scan = append(scan, &r.Rank)
+		}
+		if err := rows.Scan(scan...); err != nil {
+			return nil, fmt.Errorf("search: scan model: %w", err)
+		}
+		results = append(results, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("search: iterate models: %w", err)
+	}
+	return results, nil
+}
+
+// buildQuery assembles the SELECT for opts — normalization, WHERE
+// fragments, parameter list, and ordering — as one pure function (no
+// context, no database), so the fragment assembly is unit-testable
+// without either (issue 014's test plan). ranked reports whether a query
+// was given; the caller appends the rank column to the scan when it is.
+//
+// The fragments and their parameters are assembled in a fixed order
+// (query, tag, format, printer, filament, time max), so each placeholder
+// number is known as the fragment is appended. A fragment that is not
+// added means its parameter is never sent — PostgreSQL cannot infer the
+// type of a parameter a statement does not use.
+func buildQuery(opts Options) (query string, args []any, ranked bool) {
 	q := strings.TrimSpace(opts.Query)
 	tag := strings.ToLower(strings.TrimSpace(opts.Tag))
 	format := strings.ToLower(strings.TrimSpace(opts.Format))
+	printer := strings.ToLower(strings.TrimSpace(opts.Printer))
+	filament := strings.ToLower(strings.TrimSpace(opts.Filament))
+	timeMax := opts.TimeMax // zero or negative ⇒ no condition
 
-	// The fragments and their parameters are assembled in a fixed order
-	// (query, tag, format), so each placeholder number is known as the
-	// fragment is appended. A fragment that is not added means its
-	// parameter is never sent — PostgreSQL cannot infer the type of a
-	// parameter a statement does not use.
 	var conds []string
-	args := make([]any, 0, 3)
+	args = make([]any, 0, 6)
 	rankSelect := ""
 	order := "m.name ASC, m.id ASC"
 
@@ -134,11 +189,37 @@ func (s *Postgres) Query(ctx context.Context, opts Options) ([]Result, error) {
 			SELECT 1 FROM file f JOIN model_version v ON v.id = f.version_id
 			WHERE v.model_id = m.id AND f.format = $%d)`, len(args)))
 	}
+	// The G-code profile facets (issue 014) walk the same file → version
+	// → model path the format facet uses, joining the profile row. The
+	// equality and range comparisons exclude NULL profile columns by
+	// construction (NULL never compares true), which is the acceptance
+	// criterion "NULL metadata fields are excluded from facet matches".
+	if printer != "" {
+		args = append(args, printer)
+		conds = append(conds, fmt.Sprintf(`EXISTS (
+			SELECT 1 FROM file f JOIN model_version v ON v.id = f.version_id
+				JOIN gcode_profile gp ON gp.file_id = f.id
+			WHERE v.model_id = m.id AND LOWER(gp.printer) = $%d)`, len(args)))
+	}
+	if filament != "" {
+		args = append(args, filament)
+		conds = append(conds, fmt.Sprintf(`EXISTS (
+			SELECT 1 FROM file f JOIN model_version v ON v.id = f.version_id
+				JOIN gcode_profile gp ON gp.file_id = f.id
+			WHERE v.model_id = m.id AND LOWER(gp.filament) = $%d)`, len(args)))
+	}
+	if timeMax > 0 {
+		args = append(args, timeMax)
+		conds = append(conds, fmt.Sprintf(`EXISTS (
+			SELECT 1 FROM file f JOIN model_version v ON v.id = f.version_id
+				JOIN gcode_profile gp ON gp.file_id = f.id
+			WHERE v.model_id = m.id AND gp.est_print_time <= $%d)`, len(args)))
+	}
 
 	// The same projection the model pages use (name, description, source,
 	// updated_at, version and file counts), plus the rank column when a
 	// query was given.
-	query := `SELECT m.id, m.name, m.description, m.source_site, m.source_url, m.updated_at,
+	query = `SELECT m.id, m.name, m.description, m.source_site, m.source_url, m.updated_at,
 	(SELECT count(*) FROM model_version mv WHERE mv.model_id = m.id),
 	(SELECT count(*) FROM file f JOIN model_version mv ON mv.id = f.version_id WHERE mv.model_id = m.id)` +
 		rankSelect + `
@@ -149,31 +230,5 @@ func (s *Postgres) Query(ctx context.Context, opts Options) ([]Result, error) {
 	}
 	query += `
 	ORDER BY ` + order
-
-	rows, err := s.pool.Query(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("search: query models: %w", err)
-	}
-	defer rows.Close()
-
-	var results []Result
-	for rows.Next() {
-		var r Result
-		scan := []any{
-			&r.Model.ID, &r.Model.Name, &r.Model.Description,
-			&r.Model.SourceSite, &r.Model.SourceURL, &r.Model.UpdatedAt,
-			&r.Model.VersionCount, &r.Model.FileCount,
-		}
-		if q != "" {
-			scan = append(scan, &r.Rank)
-		}
-		if err := rows.Scan(scan...); err != nil {
-			return nil, fmt.Errorf("search: scan model: %w", err)
-		}
-		results = append(results, r)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("search: iterate models: %w", err)
-	}
-	return results, nil
+	return query, args, q != ""
 }
