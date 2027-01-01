@@ -109,6 +109,15 @@ Backup and restore ship as subcommands — see the Usage section below.
   blob store from the newest backup pair in `DIR`. Destructive by
   design: the `--confirm` flag is required, and the app should be
   stopped while restoring.
+- `keeper client [--port N] [--dir DIR]` — the localhost download helper
+  (issue 40): a small server on 127.0.0.1 (default port 7788; never
+  0.0.0.0) that fetches a URL — typically the server's
+  `/api/v1/files/{id}/download` — and saves it under `DIR` (default
+  `$HOME/Downloads`, overridable via `KEEPER_CLIENT_DIR`), so files land
+  directly in, say, a slicer's inbox instead of the browser's download
+  folder. `POST /download` takes the source as JSON `{"url": ...}` or
+  form `url=...` and answers `{"status": "ok", "path": ...}`. No
+  database involved; `KEEPER_CLIENT_PORT` overrides the port.
 - `keeper healthcheck` — the compose healthcheck's probe: exits 0 when
   the server answers `/api/v1/healthz` on `LISTEN_ADDR`, 1 otherwise.
 
