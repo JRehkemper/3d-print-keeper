@@ -13,8 +13,10 @@ import (
 // handling of import (issue 005), the argument/flag handling of backup
 // and restore (issue 018 — including the gate that refuses a restore
 // without --confirm), and the argument handling of the client
-// (issue 40). None of these cases needs a running database or starts
-// a server: every one of them fails before either is touched.
+// (issue 40) and the healthcheck's guard rails (issue 51). None of these 
+// cases needs a running database or starts a server: every one of them
+// fails before either is touched.
+
 func TestRunSubcommandDispatch(t *testing.T) {
 	// A real sample file for the import cases that get past argument
 	// parsing; none of them reaches the database.
@@ -207,6 +209,13 @@ func TestRunSubcommandDispatch(t *testing.T) {
 		{
 			name:    "client with unexpected argument",
 			args:    []string{"client", "extra"},
+			name:    "healthcheck without LISTEN_ADDR",
+			args:    []string{"healthcheck"},
+			wantErr: "LISTEN_ADDR is required",
+		},
+		{
+			name:    "healthcheck with positional argument",
+			args:    []string{"healthcheck", "extra"},
 			wantErr: "unexpected argument",
 		},
 		{
@@ -218,11 +227,12 @@ func TestRunSubcommandDispatch(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Start from a clean slate so a DATABASE_URL exported in the
-			// developer's shell cannot change the outcome.
+			// Start from a clean slate so a DATABASE_URL or LISTEN_ADDR
+			// exported in the developer's shell cannot change the outcome.
 			t.Setenv("DATABASE_URL", "")
 			t.Setenv("KEEPER_CLIENT_PORT", "")
 			t.Setenv("KEEPER_CLIENT_DIR", "")
+			t.Setenv("LISTEN_ADDR", "")
 			for key, value := range tt.env {
 				t.Setenv(key, value)
 			}
