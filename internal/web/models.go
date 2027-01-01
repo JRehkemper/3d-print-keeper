@@ -95,6 +95,7 @@ func parseModelsQuery(r *http.Request) (page, size int, sort string) {
 // 007) plus the "download with client" link beside them (issue 41: the
 // request's Host header builds the absolute URL the localhost client
 // resolves), the G-code files' extracted profiles (issue 013), the model's
+// image files grouped into their own section (issue 70), the model's
 // tags and the add-tag form (issue 009), the model's open print
 // requests (issue 016), and any ?msg= carried by a redirect — the
 // upload forms (issue 008) and the tag forms land here after a write.
@@ -128,6 +129,12 @@ func handleModelDetail(deps Deps) http.HandlerFunc {
 				return
 			}
 
+			// Images across versions (issue 70): photos and reference
+			// shots are regular files attached to versions like any
+			// other — the detail page groups them into one section
+			// (newest version first, the timeline's order) while the
+			// timeline still lists them per version.
+			var images []db.File
 			timeline := make([]versionTimeline, 0, len(versions))
 			for _, v := range versions {
 				files, err := db.ListFiles(r.Context(), deps.Pool, v.ID)
@@ -138,6 +145,9 @@ func handleModelDetail(deps Deps) http.HandlerFunc {
 				}
 				views := make([]fileView, 0, len(files))
 				for _, f := range files {
+					if f.Format == "image" {
+						images = append(images, f)
+					}
 					view := fileView{File: f}
 					if f.Format == "gcode" {
 						// A missing profile is the normal "nothing was
@@ -188,7 +198,7 @@ func handleModelDetail(deps Deps) http.HandlerFunc {
 				return
 			}
 
-			renderPage(w, r, 0, m.Name, ModelDetail(m, timeline, tags, availableTags, r.Host, requests, r.URL.Query().Get("msg")))
+			renderPage(w, r, 0, m.Name, ModelDetail(m, timeline, images, tags, availableTags, r.Host, requests, r.URL.Query().Get("msg")))
 		}
 	}
 }
