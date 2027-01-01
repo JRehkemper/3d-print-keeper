@@ -24,10 +24,12 @@ import (
 // (issue 011; the person facet lands with issue 016); the
 // ?printer=/?filament=/?time_max= facets of issue 014 join them. The
 // facet forms' choices — every tag, every seeded format, and every
-// person — come from the query layer. An empty q shows all models (the
-// documented choice of the issue); a search failure is logged and
-// answered with the 500 page, while "nothing matched" is a friendly
-// empty state, never an error.
+// person — come from the query layer, and each result's preview
+// thumbnail (issue 68) is resolved in one batch query against the
+// version table. An empty q shows all models (the documented choice of
+// the issue); a search failure is logged and answered with the 500
+// page, while "nothing matched" is a friendly empty state, never an
+// error.
 func handleSearch(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
@@ -57,6 +59,21 @@ func handleSearch(deps Deps) http.HandlerFunc {
 			return
 		}
 
+		// The result thumbnails (issue 68): the newest preview version
+		// per result model, resolved in one batch query. Models without
+		// a preview are simply absent from the map — their rows carry no
+		// thumbnail.
+		modelIDs := make([]int64, 0, len(results))
+		for _, res := range results {
+			modelIDs = append(modelIDs, res.Model.ID)
+		}
+		previews, err := db.ListLatestVersionPreviews(r.Context(), deps.Pool, modelIDs)
+		if err != nil {
+			slog.Error("web: list latest version previews", "error", err)
+			renderPage(w, r, http.StatusInternalServerError, "Search", InternalError())
+			return
+		}
+
 		// The forms' choices: every tag (issue 009), every seeded
 		// file format, and every person (issue 016).
 		tags, err := db.ListTags(r.Context(), deps.Pool)
@@ -78,7 +95,7 @@ func handleSearch(deps Deps) http.HandlerFunc {
 			return
 		}
 
-		renderPage(w, r, 0, "Search", SearchPage(results, q, tag, format, printer, filament, timeMaxRaw, person, tags, formats, people))
+		renderPage(w, r, 0, "Search", SearchPage(results, previews, q, tag, format, printer, filament, timeMaxRaw, person, tags, formats, people))
 	}
 }
 

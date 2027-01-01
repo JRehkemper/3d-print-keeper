@@ -93,6 +93,9 @@ type Deps struct {
 //   - POST /queue/{id}/choose records the request's chosen G-code file
 //     (the row's dropdown; the service verifies it belongs to the
 //     model) (issue 016);
+//   - GET /api/v1/versions/{id}/preview streams a version's rendered
+//     preview image — the STL mesh rendered to PNG at import (issue 68);
+//     versions without a preview get the 404 page;
 //   - GET /search and GET /search/ search the archive by name,
 //     description, version notes, and tag names, ranked, with tag and
 //     format facets (issue 011; the ADR 0004 seam);
@@ -150,6 +153,9 @@ func Handler(deps Deps) http.Handler {
 	// here with the file id; queue.ChooseFile verifies it belongs to the
 	// request's model.
 	mux.HandleFunc("POST /queue/{id}/choose", handleQueueChooseFile(deps))
+	// The version preview endpoint (issue 68): the detail page's
+	// per-version images and the search page's thumbnails point here.
+	mux.HandleFunc("GET /api/v1/versions/{id}/preview", handleVersionPreview(deps))
 	// The search page (issue 011): {$} matches "/search" and "/search/"
 	// exactly, like the models, queue, and people routes; the nav link
 	// points at the trailing-slash form.
