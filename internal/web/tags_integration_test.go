@@ -18,17 +18,25 @@ import (
 	"testing"
 
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
+	"github.com/jrehkemper/3d-print-keeper/internal/queue"
 	"github.com/jrehkemper/3d-print-keeper/internal/web"
 )
 
 // tagHandler returns a handler wired against a fresh scratch database
 // and blob store — tag routes read and write the database only, so the
-// archive handler's shape suffices (issue 009).
+// archive handler's shape suffices (issue 009). Queue rides along: the
+// model detail page the tag forms redirect back to reads the model's
+// open print requests (issue 016).
 func tagHandler(t *testing.T) (http.Handler, *db.TestDB) {
 	t.Helper()
 	ctx := t.Context()
 	d := db.NewTestDB(ctx, t, "")
-	return web.Handler(web.Deps{Pool: d.Pool, Store: d.Store, Static: testStaticFS()}), d
+	return web.Handler(web.Deps{
+		Pool:   d.Pool,
+		Store:  d.Store,
+		Queue:  queue.New(d.Pool),
+		Static: testStaticFS(),
+	}), d
 }
 
 // postForm performs an urlencoded form POST and returns the recorder,

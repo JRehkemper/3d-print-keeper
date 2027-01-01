@@ -207,6 +207,38 @@ func ListFiles(ctx context.Context, pool *pgxpool.Pool, versionID int64) ([]File
 	return files, nil
 }
 
+// ListGcodeFilesOfModel returns the G-code files of a model's versions
+// (issue 016's choose-file dropdowns): the files joined through their
+// version to the model, filtered to format 'gcode', ordered by version
+// number then id — the order the dropdown shows. A model without G-code
+// files (or without any versions) yields an empty list, not an error.
+func ListGcodeFilesOfModel(ctx context.Context, pool *pgxpool.Pool, modelID int64) ([]File, error) {
+	rows, err := pool.Query(ctx,
+		`SELECT f.id, f.version_id, f.blob_sha256, f.original_name, f.format, f.size, f.created_at
+		 FROM file f
+		 JOIN model_version v ON v.id = f.version_id
+		 WHERE v.model_id = $1 AND f.format = 'gcode'
+		 ORDER BY v.version_no ASC, f.id ASC`,
+		modelID)
+	if err != nil {
+		return nil, fmt.Errorf("db: list gcode files of model %d: %w", modelID, err)
+	}
+	defer rows.Close()
+
+	var files []File
+	for rows.Next() {
+		var f File
+		if err := rows.Scan(&f.ID, &f.VersionID, &f.BlobSHA256, &f.OriginalName, &f.Format, &f.Size, &f.CreatedAt); err != nil {
+			return nil, fmt.Errorf("db: scan file: %w", err)
+		}
+		files = append(files, f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("db: list gcode files of model %d: %w", modelID, err)
+	}
+	return files, nil
+}
+
 // GetFile returns the file with the given id — the download path needs its
 // blob hash, original name, format, and size. A missing id yields a
 // wrapped pgx.ErrNoRows.

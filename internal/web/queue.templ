@@ -1,0 +1,220 @@
+package web
+
+import (
+	"strconv"
+
+	"github.com/jrehkemper/3d-print-keeper/internal/db"
+	"github.com/jrehkemper/3d-print-keeper/internal/queue"
+)
+
+// queueStatusOptions are the ?status= filter's choices (issue 016): the
+// default view ("open" — requested + scheduled), each single status, and
+// "all". The empty value is the select's default view; the handler
+// normalizes every other value to one of these (queueStatuses).
+var queueStatusOptions = []struct{ value, label string }{
+	{"", "open (default)"},
+	{"requested", "requested"},
+	{"scheduled", "scheduled"},
+	{"printed", "printed"},
+	{"cancelled", "cancelled"},
+	{"all", "all"},
+}
+
+// QueueList is the print queue page (GET /queue, issue 016): the request
+// list — model, requester, status, timestamps, notes, and the chosen
+// G-code file — with its status filter (default: the open requests) and
+// the message carried by a redirect (?msg=). The form is a plain GET —
+// no JS needed — and the current status comes back as the filter's
+// value, so re-filtering keeps the view. choices maps each model id to
+// its G-code files — the choose-file dropdowns' options (the handler
+// reads them once per model, the detail page's N+1 tolerance). Each row
+// carries the status buttons that move the request through the lifecycle
+// and the choose-file form that records which G-code was used.
+//
+// The timestamps render as dates (the pages' convention) and NULL ones
+// as an em dash; the chosen file's name and id come from the same join,
+// so the name's presence is the guard for both (the schema's foreign
+// key keeps them consistent).
+templ QueueList(entries []queue.DisplayRequest, choices map[int64][]db.File, status, msg string) {
+	<h2>Print queue</h2>
+	if msg != "" {
+		<p class="message">{ msg }</p>
+	}
+	<form method="get" action="/queue/">
+		<label>Status<br />
+			<select name="status">
+				for _, opt := range queueStatusOptions {
+					if opt.value == status {
+						<option selected value={ opt.value }>{ opt.label }</option>
+					} else {
+						<option value={ opt.value }>{ opt.label }</option>
+					}
+				}
+			</select></label>
+		<button type="submit">Filter</button>
+	</form>
+	<p>
+		<a href="/queue/new">New print request</a>
+	</p>
+	if len(entries) == 0 {
+		if status == "" || status == "open" {
+			<p>No open print requests.</p>
+		} else if status == "all" {
+			<p>No print requests yet.</p>
+		} else {
+			<p>No { status } print requests.</p>
+		}
+	} else {
+		<table>
+			<thead>
+				<tr>
+					<th>Model</th>
+					<th>Requested by</th>
+					<th>Status</th>
+					<th>Requested</th>
+					<th>Scheduled</th>
+					<th>Printed</th>
+					<th>Cancelled</th>
+					<th>Notes</th>
+					<th>Chosen G-code</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, e := range entries {
+					@QueueRow(e, choices[e.ModelID])
+				}
+			</tbody>
+		</table>
+	}
+}
+
+// QueueRow is one print request's row (issue 016): the joined display
+// cells plus the status buttons valid from the current status — Schedule
+// and Cancel while requested, Mark printed and Cancel while scheduled;
+// terminal rows carry none — and the choose-file form: a dropdown of the
+// model's G-code files (gcodeFiles, the row's options) posting to
+// queue.ChooseFile, which verifies the choice belongs to the model. The
+// row's id is the HTMX swap target of the buttons (queueRowTarget); the
+// choose form is a plain post (the issue asks HTMX only for the status
+// buttons).
+//
+// Which buttons the template renders is presentation only: the queue
+// service's state machine (issue 015) is the single source of truth, and
+// a crafted post naming an impossible target is rejected there exactly
+// like a button would be.
+templ QueueRow(e queue.DisplayRequest, gcodeFiles []db.File) {
+	<tr id={ queueRowID(e.ID) }>
+		<td><a href={ modelURL(e.ModelID) }>{ e.ModelName }</a></td>
+		<td><a href={ personEditURL(e.PersonID) }>{ e.PersonName }</a></td>
+		<td>{ e.Status }</td>
+		<td>{ e.RequestedAt.Format("2006-01-02") }</td>
+		<td>
+			if e.ScheduledAt != nil {
+				{ e.ScheduledAt.Format("2006-01-02") }
+			} else {
+				—
+			}
+		</td>
+		<td>
+			if e.PrintedAt != nil {
+				{ e.PrintedAt.Format("2006-01-02") }
+			} else {
+				—
+			}
+		</td>
+		<td>
+			if e.CancelledAt != nil {
+				{ e.CancelledAt.Format("2006-01-02") }
+			} else {
+				—
+			}
+		</td>
+		<td>
+			if e.Notes != nil {
+				{ *e.Notes }
+			} else {
+				—
+			}
+		</td>
+		<td>
+			if e.ChosenFileName != nil {
+				<a href={ fileDownloadURL(*e.ChosenFileID) }>{ *e.ChosenFileName }</a>
+			} else {
+				—
+			}
+			if len(gcodeFiles) > 0 {
+				<form method="post" action={ queueChooseURL(e.ID) }>
+					<select name="file_id" aria-label="Chosen G-code file">
+						for _, f := range gcodeFiles {
+							if e.ChosenFileID != nil && *e.ChosenFileID == f.ID {
+								<option selected value={ strconv.FormatInt(f.ID, 10) }>{ f.OriginalName }</option>
+							} else {
+								<option value={ strconv.FormatInt(f.ID, 10) }>{ f.OriginalName }</option>
+							}
+						}
+					</select>
+					<button type="submit">Choose</button>
+				</form>
+			}
+		</td>
+		<td>
+			if e.Status == queue.StatusRequested {
+				@QueueStatusButton(e, queue.StatusScheduled, "Schedule")
+				@QueueStatusButton(e, queue.StatusCancelled, "Cancel")
+			} else if e.Status == queue.StatusScheduled {
+				@QueueStatusButton(e, queue.StatusPrinted, "Mark printed")
+				@QueueStatusButton(e, queue.StatusCancelled, "Cancel")
+			}
+		</td>
+	</tr>
+}
+
+// QueueStatusButton is one row's status action (issue 016): a plain
+// form post to the request's status route with the target status in the
+// status field — the no-JS fallback — plus the HTMX attributes that
+// swap the re-read row (or, on a rejected transition, the message
+// paragraph) in place of the row: the profile edit form's contract
+// (issue 014).
+templ QueueStatusButton(e queue.DisplayRequest, to queue.Status, label string) {
+	<form method="post" action={ queueStatusURL(e.ID) }
+		hx-post={ queueStatusURL(e.ID) }
+		hx-target={ queueRowTarget(e.ID) }
+		hx-swap="outerHTML">
+		<input type="hidden" name="status" value={ string(to) } />
+		<button type="submit">{ label }</button>
+	</form>
+}
+
+// QueueNewForm is the create-a-request form (GET /queue/new, issue 016):
+// dropdowns of the archive's models and people, plus a notes textarea.
+// Submitting posts to /queue/new; the PRG redirect lands back on the
+// queue list with the outcome in ?msg=. Plain HTML — no JS. An archive
+// without models or people gets the hint instead of an unusable form.
+templ QueueNewForm(models []db.Model, people []db.Person) {
+	<h2>New print request</h2>
+	if len(models) == 0 || len(people) == 0 {
+		<p>
+			A print request names a model and a person — add one of each
+			first: <a href="/models/new">a new model</a> or
+			<a href="/people/">a person</a>.
+		</p>
+	} else {
+		<form method="post" action="/queue/new">
+			<label>Model<br />
+				<select name="model_id">
+					for _, m := range models {
+						<option value={ strconv.FormatInt(m.ID, 10) }>{ m.Name }</option>
+					}
+				</select></label>
+			<label>Person<br />
+				<select name="person_id">
+					for _, p := range people {
+						<option value={ strconv.FormatInt(p.ID, 10) }>{ p.Name }</option>
+					}
+				</select></label>
+			<label>Notes<br />
+				<textarea name="notes" rows="3"></textarea></label>
+			<button type="submit">Create request</button>
+		</form>
+	}
+}

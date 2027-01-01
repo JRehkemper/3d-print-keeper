@@ -2,8 +2,8 @@ package web
 
 // Index is the home page (GET /): a short introduction to the archive.
 // The model list and detail pages (issue 007), the tag list (issue
-// 009), and the search page (issue 011) link from the nav; Queue
-// arrives with its issue.
+// 009), the search page (issue 011), and the print queue (issue 016)
+// link from the nav.
 templ Index() {
 	<h2>Welcome</h2>
 	<p>
@@ -14,7 +14,7 @@ templ Index() {
 	<p>
 		Browse the archive under Models; Tags lists the tags and filters
 		models by them, and Search finds models by name, description,
-		tags, and version notes. The Queue section arrives with its
-		issue — until then its link leads to the 404 page.
+		tags, and version notes. Queue tracks the print requests —
+		what is requested, scheduled, printed, or cancelled.
 	</p>
 }

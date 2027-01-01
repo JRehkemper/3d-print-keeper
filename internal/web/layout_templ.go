@@ -15,10 +15,8 @@ import templruntime "github.com/a-h/templ/runtime"
 // 011, 016) slot in without touching the layout.
 //
 // The Search, Queue, and Tags nav links were visible stubs while their
-// issues were open; Search (011) and Tags (009) are real pages now, and
-// Queue (016) still leads to the 404 page. The issue allows either keeping
-// or hiding stubs; we keep Queue visible — the nav shows the planned shape
-// of the app, and the 404 page explains itself.
+// issues were open; Search (011), Queue (016), and Tags (009) are real
+// pages now.
 func Page(title string, content templ.Component) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -43,7 +41,7 @@ func Page(title string, content templ.Component) templ.Component {
 		var templ_7745c5c3_Var2 string
 		templ_7745c5c3_Var2, templ_7745c5c3_Err = templ.JoinStringErrs(title)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/layout.templ`, Line: 19, Col: 17}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/layout.templ`, Line: 17, Col: 17}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var2))
 		if templ_7745c5c3_Err != nil {

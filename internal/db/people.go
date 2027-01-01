@@ -114,12 +114,18 @@ func ListPeople(ctx context.Context, pool *pgxpool.Pool) ([]Person, error) {
 
 // PersonInUse reports whether the person with the given id is referenced
 // by a print request — the delete rule of issue 010 ("delete only if
-// unused by a print request"). The print_request table lands with
-// roadmap 015 (the queue schema, GitHub #17); until then nothing
-// references persons, so this always reports false. Roadmap 016's queue
-// UI reuses this check for its person links.
+// unused by a print request"). Any reference counts, terminal statuses
+// included: the print_request.person_id foreign key (migration 0007)
+// blocks the delete anyway, so the check matches the constraint it
+// backs. The queue UI (issue 016) is the first writer of those
+// references.
 func PersonInUse(ctx context.Context, pool *pgxpool.Pool, id int64) (bool, error) {
-	// TODO(015): query print_request for person_id = $1 once the queue
-	// schema lands (GitHub #17). Until then nothing references persons.
-	return false, nil
+	var inUse bool
+	err := pool.QueryRow(ctx,
+		`SELECT EXISTS(SELECT 1 FROM print_request WHERE person_id = $1)`, id).
+		Scan(&inUse)
+	if err != nil {
+		return false, fmt.Errorf("db: check person %d in use: %w", id, err)
+	}
+	return inUse, nil
 }
