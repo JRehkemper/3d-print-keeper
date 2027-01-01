@@ -14,8 +14,10 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
+	"github.com/jrehkemper/3d-print-keeper/internal/gcode"
 )
 
 // TestSearchPage covers the page end to end: the empty query lists
@@ -202,6 +204,163 @@ func TestSearchPage(t *testing.T) {
 		}
 		if got := rec.Result().Header.Get("Location"); got != "/search/?q=benchy" {
 			t.Errorf("Location = %q, want %q", got, "/search/?q=benchy")
+		}
+	})
+}
+
+// TestSearchProfileFacetsPage covers the search page's G-code profile
+// facets end to end (issue 014): ?printer=, ?filament=, and ?time_max=
+// narrow the results like the tag/format facets do, combine with the
+// query and with each other, and echo back in the form. An unparsable
+// time_max is ignored rather than rejected — the pages'
+// normalize-don't-reject philosophy — and a facet-only search with no
+// hits shows the "nothing matched" empty state, not the "no models yet"
+// one.
+func TestSearchProfileFacetsPage(t *testing.T) {
+	ctx := t.Context()
+	h, d := archiveHandler(t)
+
+	// Fast Bracket: MK4S / PLA, 1h estimate.
+	fastID := d.SeedModel(ctx, t, "Fast Bracket")
+	fv := d.SeedVersion(ctx, t, fastID, 1, "")
+	ff, _ := d.SeedFile(ctx, t, fv, "fast.gcode", "gcode", "; gcode bytes")
+	if err := db.UpsertExtractedProfile(ctx, d.Pool, ff, gcode.Profile{
+		Printer: "MK4S", Filament: "PLA", EstPrintTime: time.Hour,
+	}); err != nil {
+		t.Fatalf("seed profile: %v", err)
+	}
+
+	// Slow Bracket: MK3S / PETG, 5h estimate.
+	slowID := d.SeedModel(ctx, t, "Slow Bracket")
+	sv := d.SeedVersion(ctx, t, slowID, 1, "")
+	sf, _ := d.SeedFile(ctx, t, sv, "slow.gcode", "gcode", "; gcode bytes")
+	if err := db.UpsertExtractedProfile(ctx, d.Pool, sf, gcode.Profile{
+		Printer: "MK3S", Filament: "PETG", EstPrintTime: 5 * time.Hour,
+	}); err != nil {
+		t.Fatalf("seed profile: %v", err)
+	}
+
+	// Plain Bracket: a G-code file with no profile — no facet matches.
+	plainID := d.SeedModel(ctx, t, "Plain Bracket")
+	pv := d.SeedVersion(ctx, t, plainID, 1, "")
+	d.SeedFile(ctx, t, pv, "plain.gcode", "gcode", "; gcode bytes")
+
+	all := []string{">Fast Bracket</a>", ">Slow Bracket</a>", ">Plain Bracket</a>"}
+
+	t.Run("the profile facets narrow and combine", func(t *testing.T) {
+		tests := []struct {
+			name     string
+			path     string
+			contains []string
+			lacks    []string
+		}{
+			{
+				name:     "printer facet alone",
+				path:     "/search/?printer=MK4S",
+				contains: []string{">Fast Bracket</a>"},
+				lacks:    []string{">Slow Bracket</a>", ">Plain Bracket</a>"},
+			},
+			{
+				name:     "printer facet is case-insensitive",
+				path:     "/search/?printer=mk4s",
+				contains: []string{">Fast Bracket</a>"},
+				lacks:    []string{">Slow Bracket</a>"},
+			},
+			{
+				name:     "filament facet alone",
+				path:     "/search/?filament=PETG",
+				contains: []string{">Slow Bracket</a>"},
+				lacks:    []string{">Fast Bracket</a>"},
+			},
+			{
+				name:     "time max facet: 2h keeps the 1h file",
+				path:     "/search/?time_max=2h",
+				contains: []string{">Fast Bracket</a>"},
+				lacks:    []string{">Slow Bracket</a>", ">Plain Bracket</a>"},
+			},
+			{
+				name:     "time max facet: 6h keeps both timed files",
+				path:     "/search/?time_max=6h",
+				contains: []string{">Fast Bracket</a>", ">Slow Bracket</a>"},
+				lacks:    []string{">Plain Bracket</a>"},
+			},
+			{
+				name:     "printer and filament combine with AND",
+				path:     "/search/?printer=MK4S&filament=PETG",
+				contains: nil,
+				lacks:    all,
+			},
+			{
+				name:     "query and printer facet combine with AND",
+				path:     "/search/?q=slow&printer=MK3S",
+				contains: []string{">Slow Bracket</a>"},
+				lacks:    []string{">Fast Bracket</a>", ">Plain Bracket</a>"},
+			},
+			{
+				name:  "query match without the facet is dropped",
+				path:  "/search/?q=fast&printer=MK3S",
+				lacks: all,
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				rec := get(t, h, tt.path)
+				if rec.Code != 200 {
+					t.Fatalf("status = %d, want 200", rec.Code)
+				}
+				body := rec.Body.String()
+				for _, want := range tt.contains {
+					if !strings.Contains(body, want) {
+						t.Errorf("%s lacks %q: %s", tt.path, want, body)
+					}
+				}
+				for _, unwanted := range tt.lacks {
+					if strings.Contains(body, unwanted) {
+						t.Errorf("%s shows %q: %s", tt.path, unwanted, body)
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("an unparsable time max is ignored", func(t *testing.T) {
+		rec := get(t, h, "/search/?time_max=soon")
+		if rec.Code != 200 {
+			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+		body := rec.Body.String()
+		for _, want := range all {
+			if !strings.Contains(body, want) {
+				t.Errorf("time_max=soon must not narrow: %s", body)
+			}
+		}
+	})
+
+	t.Run("the form echoes the profile facets back", func(t *testing.T) {
+		rec := get(t, h, "/search/?printer=MK4S&filament=PLA&time_max=soon")
+		body := rec.Body.String()
+		for _, want := range []string{
+			`name="printer" value="MK4S"`,
+			`name="filament" value="PLA"`,
+			`name="time_max" value="soon"`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("form lacks %q: %s", want, body)
+			}
+		}
+	})
+
+	t.Run("a facet-only search with no hits keeps the friendly empty state", func(t *testing.T) {
+		rec := get(t, h, "/search/?printer=NOPE")
+		if rec.Code != 200 {
+			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+		body := rec.Body.String()
+		if !strings.Contains(body, "Nothing matches") {
+			t.Errorf("empty state missing: %s", body)
+		}
+		if strings.Contains(body, "No models yet") {
+			t.Errorf("a facet search must not show the no-models placeholder: %s", body)
 		}
 	})
 }

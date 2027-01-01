@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
 	"github.com/jrehkemper/3d-print-keeper/internal/search"
@@ -12,30 +13,41 @@ import (
 // This file holds the search page (roadmap issue 011; ADR 0004):
 // GET /search (and /search/) runs the archive's full-text search over
 // model names, descriptions, version labels/notes, and tag names, with
-// tag and format facets. The handler talks to the search.Search seam —
-// never to the FTS implementation — so a semantic-search backend can
-// replace it without touching this file.
+// tag and format facets — and the G-code profile facets of issue 014
+// (printer, filament, max print time). The handler talks to the
+// search.Search seam — never to the FTS implementation — so a
+// semantic-search backend can replace it without touching this file.
 
 // handleSearch serves GET /search (and /search/): the search page. The
 // ?q= text and the ?tag=/?format= facets go through deps.Search (issue
-// 011); the facet forms' choices — every tag and every seeded format —
+// 011); the ?printer=/?filament=/?time_max= facets of issue 014 join
+// them. The facet forms' choices — every tag and every seeded format —
 // come from the query layer. An empty q shows all models (the
 // documented choice of the issue); a search failure is logged and
 // answered with the 500 page, while "nothing matched" is a friendly
 // empty state, never an error.
 func handleSearch(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		q := strings.TrimSpace(r.URL.Query().Get("q"))
-		tag := tagFilterFromQuery(r.URL.Query().Get("tag"))
-		format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
+		query := r.URL.Query()
+		q := strings.TrimSpace(query.Get("q"))
+		tag := tagFilterFromQuery(query.Get("tag"))
+		format := strings.ToLower(strings.TrimSpace(query.Get("format")))
+		printer := strings.TrimSpace(query.Get("printer"))
+		filament := strings.TrimSpace(query.Get("filament"))
+		timeMaxRaw := strings.TrimSpace(query.Get("time_max"))
+		timeMax := timeMaxFromQuery(timeMaxRaw)
 
 		results, err := deps.Search.Query(r.Context(), search.Options{
-			Query:  q,
-			Tag:    tag,
-			Format: format,
+			Query:    q,
+			Tag:      tag,
+			Format:   format,
+			Printer:  printer,
+			Filament: filament,
+			TimeMax:  timeMax,
 		})
 		if err != nil {
-			slog.Error("web: search models", "q", q, "tag", tag, "format", format, "error", err)
+			slog.Error("web: search models", "q", q, "tag", tag, "format", format,
+				"printer", printer, "filament", filament, "time_max", timeMaxRaw, "error", err)
 			renderPage(w, r, http.StatusInternalServerError, "Search", InternalError())
 			return
 		}
@@ -55,6 +67,19 @@ func handleSearch(deps Deps) http.HandlerFunc {
 			return
 		}
 
-		renderPage(w, r, 0, "Search", SearchPage(results, q, tag, format, tags, formats))
+		renderPage(w, r, 0, "Search", SearchPage(results, q, tag, format, printer, filament, timeMaxRaw, tags, formats))
 	}
+}
+
+// timeMaxFromQuery normalizes the ?time_max= parameter (issue 014): a Go
+// duration string ("2h15m", "90m"). Anything that does not parse — and
+// every non-positive duration — means "no condition", the pages'
+// normalize-don't-reject answer to a malformed parameter: the raw value
+// still echoes back in the form, and the search simply ignores it.
+func timeMaxFromQuery(s string) time.Duration {
+	d, err := time.ParseDuration(strings.TrimSpace(s))
+	if err != nil || d <= 0 {
+		return 0
+	}
+	return d
 }

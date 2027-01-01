@@ -6,12 +6,16 @@ import (
 )
 
 // SearchPage is the search page (GET /search, issue 011; ADR 0004):
-// the query form with its tag and format facets, the ranked results,
-// and the friendly empty states. The form is a plain GET — no JS
-// needed (GUIDELINES: frontend) — and the current q/tag/format come
-// back as the form's values, so re-searching or tweaking one facet
-// keeps the rest.
-templ SearchPage(results []search.Result, q, tag, format string, tags []db.Tag, formats []string) {
+// the query form with its tag and format facets — and the G-code
+// profile facets of issue 014 (printer, filament, max print time) —
+// the ranked results, and the friendly empty states. The form is a
+// plain GET — no JS needed (GUIDELINES: frontend) — and the current
+// q/tag/format/printer/filament/time_max come back as the form's
+// values, so re-searching or tweaking one facet keeps the rest. The
+// profile facets are free text (printer and filament names vary by
+// slicer and model); time_max takes a Go duration ("2h"), and a value
+// that does not parse is ignored rather than rejected.
+templ SearchPage(results []search.Result, q, tag, format, printer, filament, timeMax string, tags []db.Tag, formats []string) {
 	<h2>Search</h2>
 	<form method="get" action="/search/">
 		<label>Query<br />
@@ -39,10 +43,19 @@ templ SearchPage(results []search.Result, q, tag, format string, tags []db.Tag, 
 					}
 				}
 			</select></label>
+		<label>Printer<br />
+			<input type="text" name="printer" value={ printer }
+				placeholder="e.g. MK4S" /></label>
+		<label>Filament<br />
+			<input type="text" name="filament" value={ filament }
+				placeholder="e.g. PLA" /></label>
+		<label>Max. print time<br />
+			<input type="text" name="time_max" value={ timeMax }
+				placeholder="e.g. 2h" /></label>
 		<button type="submit">Search</button>
 	</form>
 	if len(results) == 0 {
-		if q != "" || tag != "" || format != "" {
+		if q != "" || tag != "" || format != "" || printer != "" || filament != "" || timeMax != "" {
 			<p>Nothing matches your search. Try fewer words, or
 				<a href="/search/">clear the filters</a>.</p>
 		} else {
