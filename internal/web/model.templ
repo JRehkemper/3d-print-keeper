@@ -20,12 +20,16 @@ import (
 // the add-tag form (issue 009), the model's open print requests
 // (issue 016: who wants it printed, and when it was requested), plus any
 // ?msg= carried by a redirect (the upload forms, issue 008, the source
-// form, and the tag forms land here after a write). The model's image
-// files (photos and reference shots, issue 70) are grouped into their
-// own section — linked thumbnails, the download endpoint's content type
-// driving the rendering. Absent fields render as clear placeholders
-// rather than blank confusion.
-templ ModelDetail(m db.Model, timeline []versionTimeline, images []db.File, tags []db.Tag, availableTags []db.Tag, host string, requests []queue.DisplayRequest, msg string) {
+// form, and the tag forms land here after a write). viewer (issue 69)
+// is the interactive 3D preview's target — nil when no version
+// qualifies, and the section then does not render: its fallback is the
+// target version's static preview image, so the section only exists
+// when that image exists. The model's image files (photos and reference
+// shots, issue 70) are grouped into their own section — linked
+// thumbnails, the download endpoint's content type driving the
+// rendering. Absent fields render as clear placeholders rather than
+// blank confusion.
+templ ModelDetail(m db.Model, timeline []versionTimeline, viewer *viewerTarget, images []db.File, tags []db.Tag, availableTags []db.Tag, host string, requests []queue.DisplayRequest, msg string) {
 	<h2>{ m.Name }</h2>
 	if msg != "" {
 		<p class="message">{ msg }</p>
@@ -66,6 +70,26 @@ templ ModelDetail(m db.Model, timeline []versionTimeline, images []db.File, tags
 		</p>
 		<button type="submit">Save source</button>
 	</form>
+	if viewer != nil {
+		// The interactive 3D preview (issue 69): progressive
+		// enhancement. The section renders the target version's
+		// static preview image (issue 68) as the viewer's loading
+		// state and fallback; static/viewer.js fetches the STL
+		// through the download endpoint and replaces the image with
+		// a canvas when it can. No JS, a library that fails to load,
+		// or a mesh that fails to fetch or parse all leave the image
+		// in place — never a blank canvas.
+		<section>
+			<h3>3D preview</h3>
+			<div class="viewer" data-viewer="true" data-mesh-url={ viewer.MeshURL }>
+				<img class="preview" src={ viewer.PreviewURL }
+					alt={ fmt.Sprintf("Isometric preview of version %d of %s", viewer.VersionNo, m.Name) } />
+			</div>
+			<p>
+				<small>Drag to rotate, scroll to zoom.</small>
+			</p>
+		</section>
+	}
 	if len(timeline) == 0 {
 		<p>No versions yet — import a file to create the first one.</p>
 	} else {
