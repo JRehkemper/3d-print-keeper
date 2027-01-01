@@ -209,6 +209,9 @@ func TestRunSubcommandDispatch(t *testing.T) {
 		{
 			name:    "client with unexpected argument",
 			args:    []string{"client", "extra"},
+			wantErr: "unexpected argument",
+		},
+		{
 			name:    "healthcheck without LISTEN_ADDR",
 			args:    []string{"healthcheck"},
 			wantErr: "LISTEN_ADDR is required",
