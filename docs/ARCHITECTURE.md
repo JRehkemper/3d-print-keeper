@@ -276,11 +276,12 @@ Seams for later:
 
 ```
 docker-compose.yml
-  app:  build (multi-stage Dockerfile → static binary),
+  app:  build (multi-stage Dockerfile → static binary in FROM scratch,
+        issue 51),
         env: DATABASE_URL, LISTEN_ADDR=:8080, DATA_DIR=/data,
              UPLOAD_MAX_BYTES, BACKUP_DIR
         volumes: blobs (named volume), backups (named volume)
-        healthcheck: GET /api/v1/healthz
+        healthcheck: keeper healthcheck (GET /api/v1/healthz)
   db:   postgres:18-alpine, volume pgdata, healthcheck pg_isready
 ```
 
@@ -298,6 +299,11 @@ docker-compose.yml
   future work.
 - Config is env-only; `internal/config` validates at startup with clear
   errors. No config files, no secrets in the repo.
+- The app image is `FROM scratch` (issue 51): the static keeper binary
+  plus the PostgreSQL 18 client closure (pg_dump/psql and their
+  libraries), copied from the same `postgres:18-alpine` tag the database
+  runs — no shell, no package manager. The healthcheck runs through
+  `keeper healthcheck`, because scratch ships no wget.
 
 ## 11. Testing strategy
 

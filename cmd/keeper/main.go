@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -42,7 +43,7 @@ func main() {
 // subcommand, an unknown one, or a failed run.
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("keeper: missing subcommand (try: keeper serve|migrate|import|auto|backup|restore)")
+		return errors.New("keeper: missing subcommand (try: keeper serve|migrate|import|auto|backup|restore|healthcheck)")
 	}
 	switch args[0] {
 	case "serve":
@@ -57,6 +58,8 @@ func run(ctx context.Context, args []string) error {
 		return backupCmd(ctx, args[1:])
 	case "restore":
 		return restoreCmd(ctx, args[1:])
+	case "healthcheck":
+		return healthcheckCmd(ctx, args[1:])
 	default:
 		return fmt.Errorf("keeper: unknown subcommand %q", args[0])
 	}
@@ -332,6 +335,100 @@ func parseImportArgs(args []string) (string, ingest.Target, error) {
 	}
 
 	return path, target, nil
+}
+
+// healthcheckCmd implements "keeper healthcheck" (issue 51): probe the
+// running server's health endpoint and exit 0 (healthy) or 1 (unhealthy).
+// It is the compose healthcheck's executable — the runtime image builds
+// FROM scratch (issue 51) and ships no wget, so the check runs through
+// keeper itself. The probe target is LISTEN_ADDR, the address serve binds;
+// a bare ":port" form probes loopback. LISTEN_ADDR is validated to a bare
+// host:port (an IP address or hostname) before the probe URL is built, so a
+// malformed or hostile value cannot inject a scheme, path, query, or user-
+// info into it and redirect the probe (SSRF hardening). No database or store
+// is needed: the check is pure HTTP.
+func healthcheckCmd(ctx context.Context, args []string) error {
+	if len(args) > 0 {
+		return fmt.Errorf("keeper healthcheck: unexpected argument %q (healthcheck takes no arguments)", args[0])
+	}
+	// Read LISTEN_ADDR with LookupEnv so the probe target is assembled from a
+	// validated host:port rather than an unchecked environment string.
+	addr, ok := os.LookupEnv("LISTEN_ADDR")
+	if !ok || addr == "" {
+		return errors.New("keeper healthcheck: LISTEN_ADDR is required")
+	}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("keeper healthcheck: invalid LISTEN_ADDR %q: %w", addr, err)
+	}
+	// An empty host is serve's ":port" binding form (every interface); the
+	// probe connects to loopback. Otherwise the host must be a bare IP or
+	// hostname — never a URL carrying a scheme, path, query, or user-info.
+	if host == "" {
+		host = "127.0.0.1"
+	} else if !validProbeHost(host) {
+		return fmt.Errorf("keeper healthcheck: invalid LISTEN_ADDR %q: %q is not an IP address or hostname", addr, host)
+	}
+	if err := validProbePort(port); err != nil {
+		return fmt.Errorf("keeper healthcheck: invalid LISTEN_ADDR %q: %w", addr, err)
+	}
+
+	target := "http://" + net.JoinHostPort(host, port) + "/api/v1/healthz"
+	// The probe times out before the compose healthcheck's own timeout,
+	// so a hung server is reported by keeper, not killed mid-flight.
+	client := &http.Client{Timeout: 4 * time.Second}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return fmt.Errorf("keeper healthcheck: build request: %w", err)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("keeper healthcheck: probe %s: %w", target, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("keeper healthcheck: %s returned %d", target, resp.StatusCode)
+	}
+	return nil
+}
+
+// validProbeHost reports whether host is a bare IP address or a DNS hostname
+// safe to embed in a probe URL. Anything else — a value carrying a scheme,
+// path, query, fragment, or user-info separator — is rejected, so a hostile
+// LISTEN_ADDR cannot redirect the health probe (SSRF hardening, issue 51).
+func validProbeHost(host string) bool {
+	if net.ParseIP(host) != nil {
+		return true
+	}
+	// A hostname is dot-separated labels; each label is 1-63 characters of
+	// letters, digits, and hyphens, and does not start or end with a hyphen
+	// (RFC 1123). This also rules out URL metacharacters and whitespace.
+	for _, label := range strings.Split(host, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(label); i++ {
+			c := label[i]
+			if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' {
+				continue
+			}
+			return false
+		}
+	}
+	return true
+}
+
+// validProbePort reports whether port is a valid TCP port number, 1..65535.
+func validProbePort(port string) error {
+	n, err := strconv.Atoi(port)
+	if err != nil {
+		return fmt.Errorf("port %q is not a number", port)
+	}
+	if n < 1 || n > 65535 {
+		return fmt.Errorf("port %d is out of range 1..65535", n)
+	}
+	return nil
 }
 
 // backupCmd implements "keeper backup [--out DIR]" (issue 018): write a

@@ -43,6 +43,10 @@ Notes for local use:
   integration tests can reach it.
 - Uploaded blobs and backups live in the `blobs` and `backups` Docker
   volumes; the database in `pgdata`.
+- The app image is built `FROM scratch` (issue 51): the static keeper
+  binary plus the PostgreSQL 18 client tools (copied from the same image
+  tag the database runs) — no shell, no package manager. The container
+  healthcheck runs through `keeper healthcheck` for that reason.
 - Set `POSTGRES_PASSWORD` in your environment to change the database
   password (it defaults to `keeper`).
 
@@ -105,6 +109,8 @@ Backup and restore ship as subcommands — see the Usage section below.
   blob store from the newest backup pair in `DIR`. Destructive by
   design: the `--confirm` flag is required, and the app should be
   stopped while restoring.
+- `keeper healthcheck` — the compose healthcheck's probe: exits 0 when
+  the server answers `/api/v1/healthz` on `LISTEN_ADDR`, 1 otherwise.
 
 ## Configuration
 
