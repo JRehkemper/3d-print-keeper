@@ -1,8 +1,8 @@
 //go:build integration
 
 // This file holds the person query-layer integration tests (issue 010):
-// CRUD, the duplicate-name rejection, and the PersonInUse seam, against a
-// real scratch database (the createTestDatabase pattern of
+// CRUD, the duplicate-name rejection, and the PersonInUse delete check,
+// against a real scratch database (the createTestDatabase pattern of
 // integration_test.go). Run them with `make test-integration`; when no
 // server is reachable they skip with a clear message
 // (docs/GUIDELINES.md, "Testing").
@@ -182,25 +182,70 @@ func TestListPeople(t *testing.T) {
 	}
 }
 
-// TestPersonInUseSeam documents the seam's current behaviour (issue 010):
-// until the print_request table lands (roadmap 015) nothing references
-// persons, so the check always reports false — and the delete rule hangs
-// on it.
-func TestPersonInUseSeam(t *testing.T) {
+// TestPersonInUse covers the delete rule of issue 010 against the real
+// query: an unreferenced person reports false; a person named by a print
+// request reports true — terminal statuses included, because the
+// print_request.person_id foreign key (migration 0007) blocks the delete
+// whatever the status. The queue UI (issue 016) is the first writer of
+// those references.
+func TestPersonInUse(t *testing.T) {
 	ctx := t.Context()
 	pool := peoplePool(ctx, t)
 
-	id, err := db.InsertPerson(ctx, pool, "Ada", nil, nil)
+	adaID, err := db.InsertPerson(ctx, pool, "Ada", nil, nil)
 	if err != nil {
 		t.Fatalf("insert: %v", err)
 	}
-	inUse, err := db.PersonInUse(ctx, pool, id)
+	graceID, err := db.InsertPerson(ctx, pool, "Grace", nil, nil)
 	if err != nil {
-		t.Fatalf("PersonInUse: %v", err)
+		t.Fatalf("insert: %v", err)
 	}
-	if inUse {
-		t.Error("PersonInUse = true for an unreferenced person; the seam should report false until roadmap 015 lands")
+
+	// A model for the request to reference.
+	var modelID int64
+	if err := pool.QueryRow(ctx,
+		`INSERT INTO model (name) VALUES ($1) RETURNING id`, "Benchy").
+		Scan(&modelID); err != nil {
+		t.Fatalf("insert model: %v", err)
 	}
+
+	// Grace is named by a *cancelled* request — terminal, but the FK
+	// still references her.
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO print_request (model_id, person_id, status) VALUES ($1, $2, 'cancelled')`,
+		modelID, graceID); err != nil {
+		t.Fatalf("insert print_request: %v", err)
+	}
+
+	t.Run("unreferenced person", func(t *testing.T) {
+		inUse, err := db.PersonInUse(ctx, pool, adaID)
+		if err != nil {
+			t.Fatalf("PersonInUse: %v", err)
+		}
+		if inUse {
+			t.Error("PersonInUse = true for an unreferenced person")
+		}
+	})
+
+	t.Run("person named by a print request", func(t *testing.T) {
+		inUse, err := db.PersonInUse(ctx, pool, graceID)
+		if err != nil {
+			t.Fatalf("PersonInUse: %v", err)
+		}
+		if !inUse {
+			t.Error("PersonInUse = false for a person named by a print request")
+		}
+	})
+
+	t.Run("missing id", func(t *testing.T) {
+		inUse, err := db.PersonInUse(ctx, pool, 999999)
+		if err != nil {
+			t.Fatalf("PersonInUse: %v", err)
+		}
+		if inUse {
+			t.Error("PersonInUse = true for a nonexistent person")
+		}
+	})
 }
 
 // strPtr is a shorthand for the *string optional-field arguments.

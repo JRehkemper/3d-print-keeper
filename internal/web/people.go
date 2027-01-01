@@ -20,11 +20,11 @@ import (
 // form post that redirects back to the list with a message in the query
 // string (PRG) — the pages work without JS.
 
-// personInUse is the delete handler's "is this person referenced?" check.
-// It defaults to db.PersonInUse, which always reports false until the
-// print_request table lands (roadmap 015, GitHub #17); the integration
-// tests swap it to exercise the refuse branch, and roadmap 015 replaces
-// the default with the real query.
+// personInUse is the delete handler's "is this person referenced?"
+// check. It defaults to db.PersonInUse, the real query against
+// print_request (roadmap 015's schema, landed with the queue); the
+// integration tests swap it to exercise the refuse branch without
+// seeding a request.
 var personInUse = db.PersonInUse
 
 // handlePeopleList serves GET /people (and /people/): the list of people

@@ -8,8 +8,9 @@
 //
 // It lives in the internal test package (package web) because the
 // delete-refuse branch hangs on the personInUse seam, which the tests
-// swap for the "fake reference" the issue's test list asks for — the
-// real query replaces the seam's default when roadmap 015 lands.
+// swap for the "fake reference" the issue's test list asks for; the
+// seam's default is the real print_request query (db.TestPersonInUse
+// pins it).
 package web
 
 import (
@@ -271,10 +272,11 @@ func TestPeopleDeleteUnused(t *testing.T) {
 
 // TestPeopleDeleteRefusedWhenInUse covers the delete rule's refuse branch
 // (issue 010): "delete only if unused by a print request — otherwise
-// refuse with a clear message". The print_request table lands with
-// roadmap 015, so the test swaps the personInUse seam for the fake
-// reference the issue's test list asks for; roadmap 015 replaces the
-// seam's default with the real query.
+// refuse with a clear message". The test swaps the personInUse seam for
+// the fake reference the issue's test list asks for — the seam exists so
+// this branch needs no seeded print request; the default is the real
+// query against print_request (roadmap 015's schema), pinned by the
+// db package's TestPersonInUse.
 func TestPeopleDeleteRefusedWhenInUse(t *testing.T) {
 	ctx := t.Context()
 	h, pool := peopleHandler(t)
