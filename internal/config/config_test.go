@@ -15,6 +15,8 @@ var configKeys = []string{
 	"DATA_DIR",
 	"UPLOAD_MAX_BYTES",
 	"BACKUP_DIR",
+	"KEEPER_SLICE_CMD",
+	"KEEPER_AUTO_DIR",
 }
 
 func TestLoad(t *testing.T) {
@@ -170,6 +172,93 @@ func TestLoad(t *testing.T) {
 func TestDefaultUploadMaxBytes(t *testing.T) {
 	if config.DefaultUploadMaxBytes != 512*1024*1024 {
 		t.Errorf("DefaultUploadMaxBytes = %d, want 512 MiB", config.DefaultUploadMaxBytes)
+	}
+}
+
+// TestLoadAuto covers the config loader used by keeper auto (issue 42):
+// the CLI base (DATABASE_URL, DATA_DIR) plus the required slicer command
+// template KEEPER_SLICE_CMD and the optional default directory
+// KEEPER_AUTO_DIR.
+func TestLoadAuto(t *testing.T) {
+	tests := []struct {
+		name    string
+		env     map[string]string
+		want    config.Config
+		wantErr string // substring expected in the error message
+	}{
+		{
+			name: "valid minimal",
+			env: map[string]string{
+				"DATABASE_URL":     "postgres://localhost/keeper",
+				"DATA_DIR":         "/data",
+				"KEEPER_SLICE_CMD": "slicer {input} --out {output}",
+			},
+			want: config.Config{
+				DatabaseURL:    "postgres://localhost/keeper",
+				DataDir:        "/data",
+				SliceCmd:       "slicer {input} --out {output}",
+				UploadMaxBytes: config.DefaultUploadMaxBytes,
+			},
+		},
+		{
+			name: "valid with auto dir",
+			env: map[string]string{
+				"DATABASE_URL":     "postgres://localhost/keeper",
+				"DATA_DIR":         "/data",
+				"KEEPER_SLICE_CMD": "slicer {input} --out {output}",
+				"KEEPER_AUTO_DIR":  "/inbox",
+			},
+			want: config.Config{
+				DatabaseURL:    "postgres://localhost/keeper",
+				DataDir:        "/data",
+				SliceCmd:       "slicer {input} --out {output}",
+				AutoDir:        "/inbox",
+				UploadMaxBytes: config.DefaultUploadMaxBytes,
+			},
+		},
+		{
+			name:    "missing KEEPER_SLICE_CMD",
+			env:     map[string]string{"DATABASE_URL": "postgres://x/y", "DATA_DIR": "/data"},
+			wantErr: "KEEPER_SLICE_CMD",
+		},
+		{
+			name:    "missing DATABASE_URL (base config fails first)",
+			env:     map[string]string{"DATA_DIR": "/data", "KEEPER_SLICE_CMD": "slicer {input} {output}"},
+			wantErr: "DATABASE_URL",
+		},
+		{
+			name:    "missing DATA_DIR",
+			env:     map[string]string{"DATABASE_URL": "postgres://x/y", "KEEPER_SLICE_CMD": "slicer {input} {output}"},
+			wantErr: "DATA_DIR",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, key := range configKeys {
+				t.Setenv(key, "")
+			}
+			for key, value := range tt.env {
+				t.Setenv(key, value)
+			}
+
+			got, err := config.LoadAuto()
+			if tt.wantErr != "" {
+				if err == nil {
+					t.Fatalf("LoadAuto() error = nil, want error containing %q", tt.wantErr)
+				}
+				if !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("LoadAuto() error = %v, want it to contain %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("LoadAuto() unexpected error: %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("LoadAuto() = %+v, want %+v", got, tt.want)
+			}
+		})
 	}
 }
 

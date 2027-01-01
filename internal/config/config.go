@@ -35,6 +35,16 @@ type Config struct {
 	// BackupDir is the backup output directory (env BACKUP_DIR). Empty when
 	// unset.
 	BackupDir string
+
+	// SliceCmd is the slicer command template for "keeper auto" (env
+	// KEEPER_SLICE_CMD, issue 42): a shell command run through sh -c
+	// with {input} and {output} placeholders, substituted with
+	// shell-quoted paths. Empty when unset.
+	SliceCmd string
+
+	// AutoDir is the directory "keeper auto" sweeps for model files when
+	// no path is given (env KEEPER_AUTO_DIR, issue 42). Empty when unset.
+	AutoDir string
 }
 
 // Load reads the configuration from the environment and validates it. A
@@ -98,6 +108,25 @@ func LoadCLI() (Config, error) {
 	cfg.UploadMaxBytes = maxBytes
 
 	cfg.BackupDir = os.Getenv("BACKUP_DIR")
+	return cfg, nil
+}
+
+// LoadAuto loads the settings "keeper auto" needs (issue 42): the CLI
+// base (DATABASE_URL and DATA_DIR — the automation imports through the
+// ingest pipeline) plus KEEPER_SLICE_CMD, the slicer command template,
+// which is required, and the optional KEEPER_AUTO_DIR default directory.
+func LoadAuto() (Config, error) {
+	cfg, err := LoadCLI()
+	if err != nil {
+		return Config{}, err
+	}
+
+	cfg.SliceCmd = os.Getenv("KEEPER_SLICE_CMD")
+	if cfg.SliceCmd == "" {
+		return Config{}, fmt.Errorf("config: KEEPER_SLICE_CMD is required")
+	}
+
+	cfg.AutoDir = os.Getenv("KEEPER_AUTO_DIR")
 	return cfg, nil
 }
 

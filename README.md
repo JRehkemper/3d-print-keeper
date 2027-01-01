@@ -84,6 +84,17 @@ Backup and restore ship as subcommands — see the Usage section below.
   the created model/version/file ids. Re-importing identical bytes is
   idempotent: one blob, a new file row. Config comes from the environment:
   `DATABASE_URL`, `DATA_DIR`, optional `UPLOAD_MAX_BYTES`.
+- `keeper auto [dir]` — slice model files headless and import the
+  results: every `.stl`/`.3mf` in the directory (default `KEEPER_AUTO_DIR`,
+  a file path processes that one file) goes through the slicer command
+  `KEEPER_SLICE_CMD` (a `sh -c` template with `{input}`/`{output}`
+  placeholders) and the gcode lands as a new version of the model with
+  the same name, creating it when missing. `--no-create` turns create into
+  skip; `--model <id>` pins the target for a single file. Files are
+  independent — one failure doesn't stop the batch — and the command
+  exits non-zero when any file did not import cleanly. Config comes from
+  the environment: `DATABASE_URL`, `DATA_DIR`, `KEEPER_SLICE_CMD`
+  (required), optional `KEEPER_AUTO_DIR` and `UPLOAD_MAX_BYTES`.
 - `keeper serve` — the HTTP server (migrations run on every startup). The
   upload forms (`/models/new` creates a model, `/models/{id}/versions/new`
   adds a version) archive files through the browser, reusing the same
@@ -113,6 +124,8 @@ is validated at startup with a clear error:
 | `DATA_DIR` | yes | data root: blobs and backups live under it |
 | `UPLOAD_MAX_BYTES` | no | upload size cap in bytes (default 512 MiB) |
 | `BACKUP_DIR` | no | backup output directory |
+| `KEEPER_SLICE_CMD` | for `keeper auto` | slicer command template (`sh -c`, `{input}`/`{output}` placeholders) |
+| `KEEPER_AUTO_DIR` | no | directory `keeper auto` sweeps when given no path |
 
 ## Contributing
 

@@ -1,8 +1,9 @@
 // Command keeper is the 3D Print Keeper application: an HTTP server that
 // archives 3D-printing files. Migrations run automatically on serve startup
 // (ADR 0008) and manually via the migrate subcommand; import archives a
-// file into the store (issue 005); backup and restore rebuild the
-// archive pair — database dump plus blob tar (issue 018).
+// file into the store (issue 005); auto slices model files headless and
+// imports the results (issue 42); backup and restore rebuild the archive
+// pair — database dump plus blob tar (issue 018).
 package main
 
 import (
@@ -42,7 +43,7 @@ func main() {
 // subcommand, an unknown one, or a failed run.
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("keeper: missing subcommand (try: keeper serve|migrate|import|backup|restore|healthcheck)")
+		return errors.New("keeper: missing subcommand (try: keeper serve|migrate|import|auto|backup|restore|healthcheck)")
 	}
 	switch args[0] {
 	case "serve":
@@ -51,6 +52,8 @@ func run(ctx context.Context, args []string) error {
 		return migrate(ctx, args[1:])
 	case "import":
 		return importCmd(ctx, args[1:])
+	case "auto":
+		return autoCmd(ctx, args[1:])
 	case "backup":
 		return backupCmd(ctx, args[1:])
 	case "restore":
