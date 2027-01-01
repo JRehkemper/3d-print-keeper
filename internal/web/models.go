@@ -92,7 +92,9 @@ func parseModelsQuery(r *http.Request) (page, size int, sort string) {
 
 // handleModelDetail serves GET /models/{id}: the model's version timeline,
 // newest first, with each version's files and their download links (issue
-// 007), the G-code files' extracted profiles (issue 013), the model's
+// 007) plus the "download with client" link beside them (issue 41: the
+// request's Host header builds the absolute URL the localhost client
+// resolves), the G-code files' extracted profiles (issue 013), the model's
 // tags and the add-tag form (issue 009), the model's open print
 // requests (issue 016), and any ?msg= carried by a redirect — the
 // upload forms (issue 008) and the tag forms land here after a write.
@@ -186,7 +188,7 @@ func handleModelDetail(deps Deps) http.HandlerFunc {
 				return
 			}
 
-			renderPage(w, r, 0, m.Name, ModelDetail(m, timeline, tags, availableTags, requests, r.URL.Query().Get("msg")))
+			renderPage(w, r, 0, m.Name, ModelDetail(m, timeline, tags, availableTags, r.Host, requests, r.URL.Query().Get("msg")))
 		}
 	}
 }

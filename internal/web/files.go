@@ -6,11 +6,13 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jrehkemper/3d-print-keeper/internal/client"
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
 )
 
@@ -96,6 +98,20 @@ func downloadFile(w http.ResponseWriter, r *http.Request, deps Deps, f db.File) 
 // /api/v1/ (ADR 0009).
 func fileDownloadURL(id int64) string {
 	return fmt.Sprintf("/api/v1/files/%d/download", id)
+}
+
+// clientDownloadURL builds the "download with client" href of file id
+// (issue 41): the localhost download client's default port with the
+// file's download URL as the ?url= parameter, encoded. host is the
+// request's Host header — the app's own address as the browser sees it
+// (localhost:8080 or a LAN host:port) — because the client cannot
+// resolve a relative URL. The scheme is http: the compose stack and the
+// LAN use it today; a TLS deployment would need a scheme hint (out of
+// scope for v1, the issue's note). A plain <a href>, no JS — the client
+// serves GET /download for exactly this click.
+func clientDownloadURL(host string, id int64) string {
+	return fmt.Sprintf("http://%s:%d%s?url=%s",
+		host, client.DefaultPort, fileDownloadURL(id), url.QueryEscape(fileDownloadURL(id)))
 }
 
 // downloadContentType returns the Content-Type for a file_format name:

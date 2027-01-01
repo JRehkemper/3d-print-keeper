@@ -42,9 +42,7 @@ func clientCmd(ctx context.Context, args []string) error {
 // it with no JavaScript). The port must be 1-65535; the directory must
 // be non-empty (the client creates it and validates it is usable).
 func parseClientArgs(args []string) (int, string, error) {
-	const defaultPort = 7788
-
-	port := defaultPort
+	port := client.DefaultPort
 	if env := os.Getenv("KEEPER_CLIENT_PORT"); env != "" {
 		n, err := strconv.Atoi(env)
 		if err != nil {

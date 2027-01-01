@@ -37,6 +37,13 @@ import (
 // client.
 const maxSourceURLBody = 64 << 10
 
+// DefaultPort is the port the client binds when no --port flag and no
+// KEEPER_CLIENT_PORT are given (issue 40's fixed-port convention — the
+// port is the discovery mechanism). The web UI's "download with client"
+// links (issue 41) point at this port, so both sides read it from here:
+// one definition, no drift.
+const DefaultPort = 7788
+
 // Client is the download helper: an HTTP handler and listener that
 // fetch source URLs and save their bodies under one directory.
 type Client struct {
@@ -72,9 +79,16 @@ func New(dir string) (*Client, error) {
 // could not be fetched or gave no usable filename, 500 when the file
 // could not be written. The browser tab that opened the link shows
 // exactly this body.
+// Handler returns the client's HTTP handler. Both methods land on
+// /download: POST carries the source URL as JSON {"url": ...} or a form
+// field url=... (the original contract, issue 40), GET carries it as the
+// ?url=... query parameter (issue 41) — the plain <a href> click in the
+// web UI's "download with client" links is a GET, and it must work
+// without JavaScript.
 func (c *Client) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /download", c.handleDownload)
+	mux.HandleFunc("GET /download", c.handleDownload)
 	return mux
 }
 
@@ -219,6 +233,17 @@ func sourceFilename(resp *http.Response) (string, error) {
 // capped; any other content type, or a body without a url, is a
 // malformed-request error.
 func parseSourceURL(r *http.Request) (string, error) {
+	// The plain-link path (issue 41): a browser's <a href> click is a
+	// GET, which carries no body — the source URL is the ?url= query
+	// parameter. POST keeps the JSON/form contract below.
+	if r.Method == http.MethodGet {
+		sourceURL := strings.TrimSpace(r.URL.Query().Get("url"))
+		if sourceURL == "" {
+			return "", errors.New("client: GET has no url query parameter")
+		}
+		return sourceURL, nil
+	}
+
 	r.Body = http.MaxBytesReader(nil, r.Body, maxSourceURLBody)
 
 	// The content type may carry parameters ("; charset=utf-8"); match
@@ -250,7 +275,7 @@ func parseSourceURL(r *http.Request) (string, error) {
 		}
 		return sourceURL, nil
 	default:
-		return "", fmt.Errorf("client: unsupported content type %q (post JSON {\"url\": ...} or form url=...)", r.Header.Get("Content-Type"))
+		return "", fmt.Errorf("client: unsupported content type %q (post JSON {\"url\": ...} or form url=..., or GET with ?url=...)", r.Header.Get("Content-Type"))
 	}
 }
 

@@ -45,7 +45,11 @@ Models can carry a source reference
 new-model form or edited on the model detail page and shown as a badge;
 bookmarks only, the archive never fetches from the site. The model detail
 page also lists the model's open print requests, with a pointer to the
-queue page (issue 016).
+queue page (issue 016). Every file row on the model detail page also
+carries a "Download with client" link (issue 41): a plain href into the
+localhost client's default port that saves the file into the client's
+directory instead of the browser's download folder — useful while
+`keeper client` runs; the normal download link is unaffected.
 
 Notes for local use:
 
@@ -133,8 +137,11 @@ Backup and restore ship as subcommands — see the Usage section below.
   `$HOME/Downloads`, overridable via `KEEPER_CLIENT_DIR`), so files land
   directly in, say, a slicer's inbox instead of the browser's download
   folder. `POST /download` takes the source as JSON `{"url": ...}` or
-  form `url=...` and answers `{"status": "ok", "path": ...}`. No
-  database involved; `KEEPER_CLIENT_PORT` overrides the port.
+  form `url=...`; `GET /download?url=...` takes it as a query parameter
+  (issue 41) — the model detail page's "Download with client" links are
+  plain `<a href>`s pointing at exactly that, no JavaScript. Both answer
+  `{"status": "ok", "path": ...}`. No database involved;
+  `KEEPER_CLIENT_PORT` overrides the port.
 - `keeper healthcheck` — the compose healthcheck's probe: exits 0 when
   the server answers `/api/v1/healthz` on `LISTEN_ADDR`, 1 otherwise.
 
