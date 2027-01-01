@@ -78,10 +78,21 @@ templ ModelDetail(m db.Model, timeline []versionTimeline, tags []db.Tag, availab
 							{ f.Format } · { humanSize(f.Size) }
 						</p>
 						if f.Format == "gcode" {
-							// The file's extracted profile (issue 013),
-							// or a plain note that none was extracted —
-							// NULL fields render as "—" on the line.
-							<p class="gcode-profile">{ gcodeProfileLine(f.profile) }</p>
+							// The file's profile (issue 013) — extracted
+							// or hand-corrected (issue 014) — or a plain
+							// note that none was extracted; NULL fields
+							// render as "—" on the line. The element id
+							// is what the edit form's HTMX swap targets
+							// (profile.go).
+							@GcodeProfileLine(f.ID, f.profile)
+							// The manual edit form (issue 014): every
+							// field pre-filled from the stored profile,
+							// empty where the column is NULL. HTMX swaps
+							// the profile line in place; the plain
+							// method+action post is the no-JS fallback —
+							// PRG redirect back here with ?msg= (GUIDELINES:
+							// frontend).
+							@GcodeProfileEditForm(m.ID, f.ID, f.profile)
 						}
 					}
 				}
@@ -118,4 +129,75 @@ templ ModelDetail(m db.Model, timeline []versionTimeline, tags []db.Tag, availab
 			<button type="submit">Add tag</button>
 		</form>
 	}
+}
+
+// GcodeProfileLine renders one file's G-code profile line (issue 013):
+// the labeled "Slicer: … · Source: …" text with the element id that the
+// file's edit form swaps in place of (issue 014 — profile.go answers
+// htmx submits with exactly this element). A nil profile is the
+// "nothing was extracted" state, which the text renders plainly.
+templ GcodeProfileLine(fileID int64, p *db.GcodeProfile) {
+	<p class="gcode-profile" id={ gcodeProfileLineID(fileID) }>{ gcodeProfileText(p) }</p>
+}
+
+// GcodeProfileEditForm is the manual edit form for one G-code file's
+// profile (issue 014): every profile field, pre-filled from the stored
+// row — empty where the column is NULL, which is what the form submits
+// as "leave this field unknown". The form carries method+action (the
+// plain-HTML fallback: a PRG redirect back to the detail page with
+// ?msg=) and, on top, the HTMX attributes that swap the profile line in
+// place for browsers with JS (GUIDELINES: frontend). The field names
+// match the gcode_profile columns (parseProfileForm reads them).
+templ GcodeProfileEditForm(modelID, fileID int64, p *db.GcodeProfile) {
+	{{ fv := newProfileFormValues(p) }}
+	<form method="post" action={ profileEditURL(modelID, fileID) }
+		hx-post={ profileEditURL(modelID, fileID) }
+		hx-target={ gcodeProfileLineTarget(fileID) }
+		hx-swap="outerHTML">
+		<h4>Correct the G-code profile</h4>
+		<p>
+			<label>Slicer<br />
+				<input type="text" name="slicer" value={ fv.Slicer } /></label>
+		</p>
+		<p>
+			<label>Slicer version<br />
+				<input type="text" name="slicer_version" value={ fv.SlicerVersion } /></label>
+		</p>
+		<p>
+			<label>Printer<br />
+				<input type="text" name="printer" value={ fv.Printer }
+					placeholder="e.g. MK4S" /></label>
+		</p>
+		<p>
+			<label>Filament<br />
+				<input type="text" name="filament" value={ fv.Filament }
+					placeholder="e.g. PLA" /></label>
+		</p>
+		<p>
+			<label>Nozzle diameter (mm)<br />
+				<input type="number" name="nozzle_diameter_mm" step="any"
+					value={ fv.NozzleDiameter } /></label>
+		</p>
+		<p>
+			<label>Layer height (mm)<br />
+				<input type="number" name="layer_height_mm" step="any"
+					value={ fv.LayerHeight } /></label>
+		</p>
+		<p>
+			<label>Est. print time<br />
+				<input type="text" name="est_print_time" value={ fv.EstPrintTime }
+					placeholder="e.g. 2h15m" /></label>
+		</p>
+		<p>
+			<label>Filament length (mm)<br />
+				<input type="number" name="filament_length_mm"
+					value={ fv.FilamentLength } /></label>
+		</p>
+		<p>
+			<label>Layer count<br />
+				<input type="number" name="layer_count"
+					value={ fv.LayerCount } /></label>
+		</p>
+		<button type="submit">Save profile</button>
+	</form>
 }

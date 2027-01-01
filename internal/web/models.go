@@ -289,13 +289,15 @@ func humanSize(n int64) string {
 	return fmt.Sprintf("%.1f %s", value, units[i])
 }
 
-// gcodeProfileLine renders one file's G-code profile as a single labeled
+// gcodeProfileText renders one file's G-code profile as a single labeled
 // line for the detail page (issue 013): "Slicer: PrusaSlicer 2.8.1 ·
 // Printer: MK4S · Material: PLA · …". Fields the slicer did not expose —
 // NULL columns — render as "—", marking them clearly as unknown rather
 // than leaving blanks. A nil profile says so plainly: extraction ran and
-// stored nothing worth a row (or never ran).
-func gcodeProfileLine(p *db.GcodeProfile) string {
+// stored nothing worth a row (or never ran). GcodeProfileLine in
+// model.templ wraps this text in the element the edit form's HTMX swap
+// targets (issue 014).
+func gcodeProfileText(p *db.GcodeProfile) string {
 	if p == nil {
 		return "No G-code profile extracted from this file's header."
 	}
