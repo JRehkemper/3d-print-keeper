@@ -17,11 +17,14 @@ milestones.
 The whole stack — app plus PostgreSQL 18 — runs with one command:
 
 ```sh
-docker compose up
+docker compose up --build
 ```
 
-That builds the app image, starts the database, and migrates the schema on
-startup. Then open <http://localhost:8080/>: today that serves the home
+`--build` makes compose rebuild the app image from your checkout instead
+of reusing the cached one — without it, pulled changes silently stay out
+of the running app. The command starts the database, migrates the schema
+on app startup, and brings the stack up. Then open
+<http://localhost:8080/>: today that serves the home
 page, the model pages (`/models/`, `/models/{id}`) with their upload forms
 (`/models/new`, `/models/{id}/versions/new`), the people pages
 (`/people/`), the tag list (`/tags/`) with the model list's `?tag=`
@@ -43,6 +46,12 @@ Notes for local use:
   integration tests can reach it.
 - Uploaded blobs and backups live in the `blobs` and `backups` Docker
   volumes; the database in `pgdata`.
+- If `keeper serve` aborts with "no migration found for version N", the
+  dev database was migrated by different code than the app image carries
+  (a sibling branch, or a stale image from before a migration landed).
+  Rebuild with `--build` to run the matching code; for a throwaway dev
+  stack, `docker compose down -v` (removes the dev volumes) followed by
+  `docker compose up --build` resets it.
 - The app image is built `FROM scratch` (issue 51): the static keeper
   binary plus the PostgreSQL 18 client tools (copied from the same image
   tag the database runs) — no shell, no package manager. The container

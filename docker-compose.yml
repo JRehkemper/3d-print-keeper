@@ -1,5 +1,5 @@
 # Local dev stack (ADR 0001): app + Postgres 18.
-#   docker compose up
+#   docker compose up --build
 # Both services declare healthchecks; the app waits for the DB to be healthy.
 
 services:
