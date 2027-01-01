@@ -15,7 +15,8 @@ const FormatUnknown = "unknown"
 
 // known maps every lowercased, dot-less file extension that names a seeded
 // file_format to that format's name. The set mirrors the rows seeded by
-// migration 0002 (docs/ARCHITECTURE.md §4); anything else is unknown.
+// migration 0002 (docs/ARCHITECTURE.md §4) plus the image extensions of
+// migration 0009 (issue 70); anything else is unknown.
 var known = map[string]string{
 	"stl":   "stl",
 	"gcode": "gcode",
@@ -26,6 +27,14 @@ var known = map[string]string{
 	"amf":   "amf",
 	"ply":   "ply",
 	"off":   "off",
+	// Image extensions all map to the single seeded 'image' format
+	// (issue 70); the download endpoint derives the content type from
+	// the file's extension within that format.
+	"png":  "image",
+	"jpg":  "image",
+	"jpeg": "image",
+	"gif":  "image",
+	"webp": "image",
 }
 
 // FromExtension returns the file_format name for ext — a file extension
