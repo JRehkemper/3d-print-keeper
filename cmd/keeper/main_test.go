@@ -13,7 +13,7 @@ import (
 // handling of import (issue 005), the argument/flag handling of backup
 // and restore (issue 018 — including the gate that refuses a restore
 // without --confirm), and the argument handling of the client
-// (issue 40) and the healthcheck's guard rails (issue 51). None of these 
+// (issue 40) and the healthcheck's guard rails (issue 51). None of these
 // cases needs a running database or starts a server: every one of them
 // fails before either is touched.
 
