@@ -47,7 +47,7 @@ func Page(title string, content templ.Component) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</title><link rel=\"stylesheet\" href=\"/static/app.css\"><script src=\"/static/htmx.min.js\"></script></head><body><header><h1><a href=\"/\">3D Print Keeper</a></h1><nav aria-label=\"Sections\"><a href=\"/models/\">Models</a> <a href=\"/people/\">People</a> <a href=\"/search/\">Search</a> <a href=\"/queue/\">Queue</a> <a href=\"/tags/\">Tags</a></nav></header><main>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</title><link rel=\"stylesheet\" href=\"/static/app.css\"><script src=\"/static/htmx.min.js\"></script><script type=\"importmap\">\n\t\t\t\t{\"imports\":{\"three\":\"/static/vendor/three/three.module.js\"}}\n\t\t\t</script><script type=\"module\" src=\"/static/viewer.js\"></script></head><body><header><h1><a href=\"/\">3D Print Keeper</a></h1><nav aria-label=\"Sections\"><a href=\"/models/\">Models</a> <a href=\"/people/\">People</a> <a href=\"/search/\">Search</a> <a href=\"/queue/\">Queue</a> <a href=\"/tags/\">Tags</a></nav></header><main>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

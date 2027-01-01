@@ -102,3 +102,14 @@ code {
   border: 1px solid var(--border);
   display: block;
 }
+
+/* Interactive 3D viewer (issue 69): the canvas the viewer's JS adds
+ * replaces the static preview image — the image is the loading state
+ * and the fallback, so it stays in the section, hidden once the canvas
+ * is up. */
+.viewer canvas {
+  display: block;
+  width: 100%;
+  height: 20rem;
+  border: 1px solid var(--border);
+}

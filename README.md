@@ -49,6 +49,11 @@ Models can also carry images — photos of the printed object or reference
 shots — uploaded through the same forms as any other file, stored with the
 seeded `image` format and served with the right content type, and grouped
 on the model detail page as linked thumbnails (issue 70).
+Models with an STL also get an interactive 3D preview on the detail page:
+a vendored Three.js viewer (pinned, no build step) that loads the mesh
+and lets you rotate and zoom; without JavaScript, or when the viewer
+cannot load the mesh, the static preview image is what remains
+(issue 69).
 Models can carry a source reference
 — a Thingiverse or Printables link with an optional note — set on the
 new-model form or edited on the model detail page and shown as a badge;

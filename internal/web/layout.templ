@@ -17,6 +17,16 @@ templ Page(title string, content templ.Component) {
 			<title>{ title }</title>
 			<link rel="stylesheet" href="/static/app.css">
 			<script src="/static/htmx.min.js"></script>
+			// The viewer's importmap (issue 69): "three" resolves to the
+			// vendored ES module; the addons' bare imports use it too.
+			<script type="importmap">
+				{"imports":{"three":"/static/vendor/three/three.module.js"}}
+			</script>
+			// The 3D viewer script (issue 69): a module, so it runs
+			// deferred and costs nothing on pages without a viewer —
+			// the Three.js imports inside it are dynamic and only fire
+			// for [data-viewer] containers.
+			<script type="module" src="/static/viewer.js"></script>
 		</head>
 		<body>
 			<header>

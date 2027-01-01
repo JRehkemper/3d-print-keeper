@@ -35,6 +35,38 @@ func chromeHandler() http.Handler {
 	return web.Handler(web.Deps{Static: testStaticFS()})
 }
 
+// TestVendoredViewerAssetsServed covers the vendored viewer assets
+// (issue 69): the embedded static FS carries Three.js — the importmap's
+// entry, its core, the two addons — the pin record, and the viewer
+// script, and the handler serves them all under /static/. The files
+// travel exactly as published; the pin lives in vendor/three/VERSION.
+func TestVendoredViewerAssetsServed(t *testing.T) {
+	h := web.Handler(web.Deps{Static: web.StaticFS()})
+
+	for _, path := range []string{
+		"/static/vendor/three/three.module.js",
+		"/static/vendor/three/three.core.js",
+		"/static/vendor/three/addons/STLLoader.js",
+		"/static/vendor/three/addons/OrbitControls.js",
+		"/static/vendor/three/LICENSE",
+		"/static/vendor/three/VERSION",
+		"/static/viewer.js",
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK {
+			t.Errorf("GET %s status = %d, want 200", path, rec.Code)
+		}
+	}
+
+	// The pin record names the pinned version.
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/vendor/three/VERSION", nil))
+	if !strings.Contains(rec.Body.String(), "0.188.0") {
+		t.Errorf("VERSION body lacks the pin %q: %s", "0.188.0", rec.Body.String())
+	}
+}
+
 // TestIndexRendersLayout checks the acceptance criteria for GET /: it
 // renders the base layout (nav + footer) as valid HTML, 200, and references
 // the vendored assets. The markup is plain server-rendered HTML — the page

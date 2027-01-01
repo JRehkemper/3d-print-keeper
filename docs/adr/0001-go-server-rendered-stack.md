@@ -29,3 +29,15 @@ across two languages.
 - `templ generate` becomes part of the build/check pipeline.
 - If interactivity ever outgrows HTMX, that's a new ADR — not a silent
   migration.
+
+## Amendment — the 3D preview (2027-01-01, issue 69)
+
+The interactive 3D preview is that moment: the model detail page carries a
+Three.js canvas next to HTMX. Recorded here rather than as a new ADR
+because this ADR's decision still holds — Go server-rendered stack, no JS
+build step: Three.js is vendored as a static asset (ES modules + an
+importmap, pinned, no bundler — the precedent HTMX set), the viewer is
+progressive enhancement whose fallback is the server-rendered preview
+image (issue 68), and every page still works without JS. ADR 0006's
+dependency gate does not fire: the vendored library is a static asset,
+not a Go module.
