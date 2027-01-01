@@ -17,15 +17,16 @@ import (
 
 // Model is a model row as the read paths need it. VersionCount and
 // FileCount are computed (one subselect each): personal scale, no join
-// bookkeeping needed. SourceSite/SourceURL back the "from Thingiverse"
-// badge (the columns exist since issue 003; the source UI lands with
-// issue 017).
+// bookkeeping needed. SourceSite/SourceURL/SourceNote back the "from
+// Thingiverse" badge and its note (issue 017; the columns exist since
+// issue 003).
 type Model struct {
 	ID           int64
 	Name         string
 	Description  *string
 	SourceSite   *string
 	SourceURL    *string
+	SourceNote   *string
 	UpdatedAt    time.Time
 	VersionCount int
 	FileCount    int
@@ -56,7 +57,7 @@ type File struct {
 
 // modelSelect is the shared SELECT list for model reads: the row columns
 // plus the two counts, so list and detail agree on what a model is.
-const modelSelect = `SELECT m.id, m.name, m.description, m.source_site, m.source_url, m.updated_at,
+const modelSelect = `SELECT m.id, m.name, m.description, m.source_site, m.source_url, m.source_note, m.updated_at,
 	(SELECT count(*) FROM model_version mv WHERE mv.model_id = m.id),
 	(SELECT count(*) FROM file f JOIN model_version mv ON mv.id = f.version_id WHERE mv.model_id = m.id)
 FROM model m`
@@ -106,7 +107,7 @@ func ListModels(ctx context.Context, pool *pgxpool.Pool, page, size int, sort st
 	var models []Model
 	for rows.Next() {
 		var m Model
-		if err := rows.Scan(&m.ID, &m.Name, &m.Description, &m.SourceSite, &m.SourceURL, &m.UpdatedAt, &m.VersionCount, &m.FileCount); err != nil {
+		if err := rows.Scan(&m.ID, &m.Name, &m.Description, &m.SourceSite, &m.SourceURL, &m.SourceNote, &m.UpdatedAt, &m.VersionCount, &m.FileCount); err != nil {
 			return nil, 0, fmt.Errorf("db: scan model: %w", err)
 		}
 		models = append(models, m)
@@ -131,7 +132,7 @@ func ListModels(ctx context.Context, pool *pgxpool.Pool, page, size int, sort st
 func GetModel(ctx context.Context, pool *pgxpool.Pool, id int64) (Model, error) {
 	var m Model
 	err := pool.QueryRow(ctx, modelSelect+` WHERE m.id = $1`, id).Scan(
-		&m.ID, &m.Name, &m.Description, &m.SourceSite, &m.SourceURL, &m.UpdatedAt, &m.VersionCount, &m.FileCount)
+		&m.ID, &m.Name, &m.Description, &m.SourceSite, &m.SourceURL, &m.SourceNote, &m.UpdatedAt, &m.VersionCount, &m.FileCount)
 	if err != nil {
 		return Model{}, fmt.Errorf("db: get model %d: %w", id, err)
 	}

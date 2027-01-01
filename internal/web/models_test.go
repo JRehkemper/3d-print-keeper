@@ -151,12 +151,36 @@ func TestHumanSize(t *testing.T) {
 	}
 }
 
+// TestDisplaySite covers the badge's site capitalization (issue 017):
+// the stored lowercase name reads like a name on the page; the empty
+// string (never rendered, but defensive) stays empty.
+func TestDisplaySite(t *testing.T) {
+	tests := []struct {
+		site string
+		want string
+	}{
+		{"thingiverse", "Thingiverse"},
+		{"printables", "Printables"},
+		{"other", "Other"},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		if got := displaySite(tt.site); got != tt.want {
+			t.Errorf("displaySite(%q) = %q, want %q", tt.site, got, tt.want)
+		}
+	}
+}
+
 // TestPageURLs checks the URL builders the templates use (issue 007):
-// the detail URL and the list URL, which carries the tag filter (issue
-// 009) so pagination and the sort links keep it.
+// the detail URL, the source-form URL (issue 017), and the list URL,
+// which carries the tag filter (issue 009) so pagination and the sort
+// links keep it.
 func TestPageURLs(t *testing.T) {
 	if got := modelURL(42); got != "/models/42" {
 		t.Errorf("modelURL(42) = %q, want /models/42", got)
+	}
+	if got := modelSourceURL(7); got != "/models/7/source" {
+		t.Errorf("modelSourceURL(7) = %q, want /models/7/source", got)
 	}
 	if got := modelsPageURL(3, sortUpdated, ""); got != "/models/?page=3&sort=updated" {
 		t.Errorf("modelsPageURL(3, updated, no tag) = %q, want /models/?page=3&sort=updated", got)

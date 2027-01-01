@@ -76,8 +76,9 @@ func TestIndexRendersLayout(t *testing.T) {
 
 // TestNotFoundPage checks that unknown routes get the 404 page through the
 // base layout (nav + footer), not net/http's plain-text default. The nav
-// stub links (/search/, /queue/, /tags/) land here until their issues
-// (011, 016, 009) — the trade-off noted in layout.templ.
+// stub link (/queue/) lands here until its issue (016) — the trade-off
+// noted in layout.templ. Search (issue 011) and Tags (issue 009) are real
+// pages now and carry their own route tests.
 func TestNotFoundPage(t *testing.T) {
 	h := chromeHandler()
 
@@ -86,7 +87,7 @@ func TestNotFoundPage(t *testing.T) {
 		path string
 	}{
 		{"unknown route", "/nope"},
-		{"nav stub before its issue lands", "/search/"},
+		{"nav stub before its issue lands", "/queue/"},
 		{"hostile path", "/probe%3Cscript%3E"},
 	}
 

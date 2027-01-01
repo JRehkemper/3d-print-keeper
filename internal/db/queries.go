@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -38,6 +39,25 @@ func InsertModel(ctx context.Context, pool *pgxpool.Pool, name string) (int64, e
 		return 0, fmt.Errorf("db: insert model: %w", err)
 	}
 	return id, nil
+}
+
+// UpdateModelSource sets a model's source reference (issue 017): the
+// URL, the detected site, and the note — any of them may be nil (NULL),
+// which is how a source gets cleared. updated_at moves with the write:
+// the model changed, and the list's "updated" sort reflects that. A
+// missing id yields a wrapped pgx.ErrNoRows.
+func UpdateModelSource(ctx context.Context, pool *pgxpool.Pool, modelID int64, sourceURL, sourceSite, sourceNote *string) error {
+	res, err := pool.Exec(ctx,
+		`UPDATE model SET source_url = $2, source_site = $3, source_note = $4, updated_at = now()
+		 WHERE id = $1`,
+		modelID, sourceURL, sourceSite, sourceNote)
+	if err != nil {
+		return fmt.Errorf("db: update model source %d: %w", modelID, err)
+	}
+	if res.RowsAffected() == 0 {
+		return fmt.Errorf("db: update model source %d: %w", modelID, pgx.ErrNoRows)
+	}
+	return nil
 }
 
 // InsertModelVersion inserts version versionNo for model modelID; label
