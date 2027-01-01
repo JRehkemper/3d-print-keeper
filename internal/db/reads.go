@@ -221,3 +221,22 @@ func GetFile(ctx context.Context, pool *pgxpool.Pool, id int64) (File, error) {
 	}
 	return f, nil
 }
+
+// GetFileOfModel returns the file with the given id only when it belongs
+// to modelID (file → version → model). It backs the model detail page's
+// per-file forms (issue 014's profile edit), whose route encodes the
+// relationship: a missing file, or a file that belongs to another model,
+// yields a wrapped pgx.ErrNoRows — the caller's "not found" — rather than
+// silently writing across models.
+func GetFileOfModel(ctx context.Context, pool *pgxpool.Pool, modelID, fileID int64) (File, error) {
+	var f File
+	err := pool.QueryRow(ctx,
+		`SELECT f.id, f.version_id, f.blob_sha256, f.original_name, f.format, f.size, f.created_at
+		 FROM file f JOIN model_version v ON v.id = f.version_id
+		 WHERE f.id = $1 AND v.model_id = $2`, fileID, modelID).
+		Scan(&f.ID, &f.VersionID, &f.BlobSHA256, &f.OriginalName, &f.Format, &f.Size, &f.CreatedAt)
+	if err != nil {
+		return File{}, fmt.Errorf("db: get file %d of model %d: %w", fileID, modelID, err)
+	}
+	return f, nil
+}

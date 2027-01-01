@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jrehkemper/3d-print-keeper/internal/db"
+	"github.com/jrehkemper/3d-print-keeper/internal/gcode"
 	"github.com/jrehkemper/3d-print-keeper/internal/ingest"
 )
 
@@ -206,5 +208,73 @@ func TestReimportGcodeAddsItsOwnProfile(t *testing.T) {
 	}
 	if n := countRows(ctx, t, pool, "gcode_profile"); n != 2 {
 		t.Errorf("gcode_profile rows = %d, want 2", n)
+	}
+}
+
+// TestManualProfileSurvivesReimport is the issue 014 acceptance criterion
+// end to end: import a G-code file, correct its profile by hand (the UI's
+// write, db.UpsertManualProfile), re-import the same file — which lands a
+// second file row (one file row per import, issue 005's contract) — and
+// the corrected profile of the first file stays 'manual' with the
+// corrected values. The second file carries its own fresh 'extracted'
+// profile, exactly as TestReimportGcodeAddsItsOwnProfile documents.
+func TestManualProfileSurvivesReimport(t *testing.T) {
+	ctx, pool, _, _, p := fixture(t, 1<<20)
+	path := writeFile(t, "bracket.gcode", prusaGcode)
+
+	first, err := p.Import(ctx, path, ingest.Target{NewName: "Bracket"})
+	if err != nil {
+		t.Fatalf("first Import: %v", err)
+	}
+
+	// The owner corrects the first file's profile by hand: a different
+	// printer and filament than the header exposed. (profileRow scans
+	// the numeric columns as non-NULL, so the correction carries every
+	// field — the NULL-field semantics of a partial manual write are
+	// covered by the db package's manual-upsert test.)
+	if err := db.UpsertManualProfile(ctx, pool, first.FileID, gcode.Profile{
+		Slicer: "PrusaSlicer", SlicerVersion: "2.8.1",
+		Printer: "MK3S", Filament: "PETG",
+		NozzleDiameterMM: 0.4, LayerHeightMM: 0.2,
+		EstPrintTime:     3*time.Hour + 12*time.Minute + 45*time.Second,
+		FilamentLengthMM: 8422, LayerCount: 250,
+	}); err != nil {
+		t.Fatalf("UpsertManualProfile: %v", err)
+	}
+
+	// Re-import the same file: a new file row, a new extracted profile.
+	second, err := p.Import(ctx, path, ingest.Target{ModelID: first.ModelID})
+	if err != nil {
+		t.Fatalf("second Import: %v", err)
+	}
+
+	// The first file's manual correction survived the re-import.
+	slicer, printer, filament, _, _, _, _, ok := profileRow(ctx, t, pool, first.FileID)
+	if !ok {
+		t.Fatal("first file lost its profile after re-import")
+	}
+	if derefStr(t, printer) != "MK3S" || derefStr(t, filament) != "PETG" {
+		t.Errorf("manual correction lost: printer=%q filament=%q", derefStr(t, printer), derefStr(t, filament))
+	}
+	if derefStr(t, slicer) != "PrusaSlicer" {
+		t.Errorf("slicer = %q, want the manual write's PrusaSlicer", derefStr(t, slicer))
+	}
+	var source string
+	if err := pool.QueryRow(ctx, `SELECT source FROM gcode_profile WHERE file_id = $1`, first.FileID).Scan(&source); err != nil {
+		t.Fatalf("read source: %v", err)
+	}
+	if source != "manual" {
+		t.Errorf("source = %q, want manual", source)
+	}
+
+	// The second file carries its own extracted profile — the sample's
+	// MK4S/PLA, untouched by the first file's correction.
+	_, printer2, filament2, _, _, _, _, ok := profileRow(ctx, t, pool, second.FileID)
+	if !ok {
+		t.Fatal("second file has no profile")
+	}
+	if derefStr(t, printer2) != "MK4S" || derefStr(t, filament2) != "PLA" {
+		t.Errorf("second file's profile = printer %q filament %q, want MK4S/PLA",
+			derefStr(t, printer2), derefStr(t, filament2))
 	}
 }

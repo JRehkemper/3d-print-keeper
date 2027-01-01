@@ -202,3 +202,119 @@ func TestGcodeProfileErrors(t *testing.T) {
 		t.Errorf("missing profile error = %v, want pgx.ErrNoRows", err)
 	}
 }
+
+// TestGcodeProfileManualUpsert covers the issue 014 write path: a manual
+// upsert inserts a row for a file that had none (the "fill in by hand"
+// case), overwrites an existing row field for field — a field the form
+// left empty goes NULL — and stamps the provenance 'manual'. Unlike the
+// extracted write there is no guard: a human's correction is the source
+// of truth (ADR 0005), so a second manual write overwrites the first.
+// A missing file is rejected by the foreign key, like the extracted path.
+func TestGcodeProfileManualUpsert(t *testing.T) {
+	ctx := t.Context()
+	d, fileID := gcodeFixture(ctx, t)
+
+	// The file has no profile yet: the manual write inserts one.
+	correction := gcode.Profile{Printer: "MK4S", Filament: "PLA", EstPrintTime: 2 * time.Hour}
+	if err := UpsertManualProfile(ctx, d.Pool, fileID, correction); err != nil {
+		t.Fatalf("UpsertManualProfile on a file without a profile: %v", err)
+	}
+	got, err := GetGcodeProfile(ctx, d.Pool, fileID)
+	if err != nil {
+		t.Fatalf("GetGcodeProfile after the manual write: %v", err)
+	}
+	if got.Source != "manual" {
+		t.Errorf("source = %q, want manual", got.Source)
+	}
+	if got.UpdatedAt.IsZero() {
+		t.Error("updated_at is unset, want now() from the write")
+	}
+	if got.Printer == nil || *got.Printer != "MK4S" || got.Filament == nil || *got.Filament != "PLA" ||
+		got.EstPrintTime == nil || *got.EstPrintTime != 2*time.Hour {
+		t.Errorf("corrected fields = %+v, want MK4S / PLA / 2h", got)
+	}
+	if got.Slicer != nil || got.NozzleDiameterMM != nil || got.LayerCount != nil {
+		t.Errorf("fields the form left empty should be NULL: %+v", got)
+	}
+
+	// Overwrite the manual row again — no guard, the last correction
+	// wins, and the fields the new write leaves empty go NULL (printer
+	// was MK4S; the new profile does not carry it).
+	again := gcode.Profile{Filament: "PETG"}
+	if err := UpsertManualProfile(ctx, d.Pool, fileID, again); err != nil {
+		t.Fatalf("second UpsertManualProfile: %v", err)
+	}
+	got, err = GetGcodeProfile(ctx, d.Pool, fileID)
+	if err != nil {
+		t.Fatalf("GetGcodeProfile after the overwrite: %v", err)
+	}
+	if got.Source != "manual" {
+		t.Errorf("source = %q, want manual", got.Source)
+	}
+	if got.Filament == nil || *got.Filament != "PETG" {
+		t.Errorf("filament = %+v, want PETG", got.Filament)
+	}
+	if got.Printer != nil || got.EstPrintTime != nil {
+		t.Errorf("the overwrite should clear fields the new write left empty: %+v", got)
+	}
+
+	// The foreign-key path, as in TestGcodeProfileErrors.
+	err = UpsertManualProfile(ctx, d.Pool, 999999, gcode.Profile{Slicer: "Cura"})
+	if err == nil {
+		t.Fatal("manual upsert for a missing file accepted, want an error")
+	}
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "23503" {
+		t.Errorf("missing-file error = %v, want a *pgconn.PgError with code 23503", err)
+	}
+}
+
+// TestManualProfileSurvivesReExtract is the issue 014 acceptance
+// criterion "after a manual edit, re-importing the same file does not
+// overwrite the manual value" at the query layer: once the UI has
+// written a 'manual' row, re-extracting the same file —
+// UpsertExtractedProfile, what a re-import of that file row runs —
+// leaves every field and the source untouched. It is the regression
+// counterpart of TestGcodeProfileManualNotOverwritten (which flips the
+// source with a raw UPDATE); this one exercises the write path the UI
+// actually uses.
+func TestManualProfileSurvivesReExtract(t *testing.T) {
+	ctx := t.Context()
+	d, fileID := gcodeFixture(ctx, t)
+
+	// The first import extracts.
+	if err := UpsertExtractedProfile(ctx, d.Pool, fileID, gcode.Profile{Slicer: "Cura", Filament: "ABS"}); err != nil {
+		t.Fatalf("UpsertExtractedProfile: %v", err)
+	}
+
+	// The owner corrects the row by hand (issue 014's write).
+	if err := UpsertManualProfile(ctx, d.Pool, fileID, gcode.Profile{
+		Slicer: "PrusaSlicer", Filament: "PLA", Printer: "MK4S",
+	}); err != nil {
+		t.Fatalf("UpsertManualProfile: %v", err)
+	}
+
+	// The re-import extracts again — the manual row must survive
+	// untouched, fields and provenance.
+	if err := UpsertExtractedProfile(ctx, d.Pool, fileID, gcode.Profile{
+		Slicer: "Cura", Filament: "ABS", LayerCount: 999,
+	}); err != nil {
+		t.Fatalf("UpsertExtractedProfile over manual: %v", err)
+	}
+
+	got, err := GetGcodeProfile(ctx, d.Pool, fileID)
+	if err != nil {
+		t.Fatalf("GetGcodeProfile after re-extract: %v", err)
+	}
+	if got.Source != "manual" {
+		t.Errorf("source = %q, want manual (extraction must not relabel)", got.Source)
+	}
+	if got.Slicer == nil || *got.Slicer != "PrusaSlicer" ||
+		got.Filament == nil || *got.Filament != "PLA" ||
+		got.Printer == nil || *got.Printer != "MK4S" {
+		t.Errorf("manual correction lost: %+v", got)
+	}
+	if got.LayerCount != nil {
+		t.Errorf("extraction wrote into the manual row: layers = %+v", got.LayerCount)
+	}
+}
