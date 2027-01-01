@@ -1,0 +1,32 @@
+Three.js — vendored static asset (issue 69), no build step.
+
+Version:  0.188.0
+Source:   https://registry.npmjs.org/three/-/three-0.188.0.tgz
+Shasum:   879daea3c8c4236dc03ad440dc9cb06702d70b43 (sha1, the tarball)
+License:  MIT — upstream's LICENSE, as shipped (LICENSE)
+Vendored: 2027-01-01
+
+Files (paths as extracted from the tarball):
+  build/three.module.js                -> three.module.js
+    the importmap's "three" entry: the full ES module. Since 0.188.0
+    it imports the library core from './three.core.js' (vendored next
+    to it — the relative import resolves within this directory) and
+    adds the WebGL renderer on top.
+  build/three.core.js                  -> three.core.js
+    the self-contained core the entry imports.
+  examples/jsm/loaders/STLLoader.js    -> addons/STLLoader.js
+  examples/jsm/controls/OrbitControls.js -> addons/OrbitControls.js
+    the two addons the viewer uses; they import 'three' (bare), which
+    the page's importmap resolves to three.module.js.
+
+The files are used exactly as published — nothing generated, nothing
+minified (0.188.0 ships no minified builds; the ~2.2 MB uncompressed
+size is the honest cost of vendoring ES modules without a bundler, and
+it is paid only by pages that show a viewer: the viewer's dynamic
+imports are the first JS that pulls these files in).
+
+Bumping the pin: re-download the tarball at the new version, verify its
+shasum against the registry metadata, re-extract the five files above,
+update this file. govulncheck (make security) scans Go modules only —
+vendored JS gets a manual review at every bump, the discipline the htmx
+pin uses today.

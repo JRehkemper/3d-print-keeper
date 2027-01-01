@@ -26,7 +26,9 @@ import (
 )
 
 // staticFS holds the static assets embedded at compile time: the vendored
-// htmx.min.js and app.css (issue 006).
+// htmx.min.js and app.css (issue 006), the app's own viewer.js, and the
+// vendored Three.js ES modules under vendor/three (issue 69 — the pin and
+// its provenance are recorded in vendor/three/VERSION).
 //
 //go:embed static
 var staticFS embed.FS
