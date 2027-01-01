@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
+	"github.com/jrehkemper/3d-print-keeper/internal/source"
 )
 
 // This file holds the model pages (issue 007): the list (GET /models),
@@ -177,6 +178,50 @@ func handleModelDetail(deps Deps) http.HandlerFunc {
 	}
 }
 
+// handleSourceSave serves POST /models/{id}/source: the model detail
+// page's source form (issue 017). An empty source_url clears the
+// reference — URL, site, and note all go NULL (the note belongs to the
+// source); a non-empty URL is validated (http/https, with a host) and
+// its host classified by the source package before it is stored. Either
+// way the request redirects back to the detail page (PRG) with a
+// message; a URL the source package rejects comes back as that message.
+func handleSourceSave(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := parseModelID(deps, w, r)
+		if !ok {
+			return
+		}
+		sourceURL := strings.TrimSpace(r.PostFormValue("source_url"))
+		sourceNote := strings.TrimSpace(r.PostFormValue("source_note"))
+
+		var urlArg, siteArg, noteArg *string
+		if sourceURL != "" {
+			site, err := source.Parse(sourceURL)
+			if err != nil {
+				redirectWithMessage(w, r, modelURL(id), err.Error())
+				return
+			}
+			urlArg, siteArg = &sourceURL, &site
+		}
+		if sourceNote != "" {
+			noteArg = &sourceNote
+		}
+
+		err := db.UpdateModelSource(r.Context(), deps.Pool, id, urlArg, siteArg, noteArg)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			redirectWithMessage(w, r, modelURL(id), "That model does not exist.")
+		case err != nil:
+			slog.Error("web: save model source", "model", id, "error", err)
+			renderPage(w, r, http.StatusInternalServerError, "Models", InternalError())
+		case sourceURL == "":
+			redirectWithMessage(w, r, modelURL(id), "Source cleared.")
+		default:
+			redirectWithMessage(w, r, modelURL(id), "Source saved.")
+		}
+	}
+}
+
 // versionTimeline pairs a version with its files for the detail page.
 type versionTimeline struct {
 	version db.ModelVersion
@@ -196,6 +241,22 @@ type fileView struct {
 // modelURL builds the detail-page URL of model id.
 func modelURL(id int64) string {
 	return fmt.Sprintf("/models/%d", id)
+}
+
+// modelSourceURL builds the source-form action URL of model id (issue
+// 017's detail-page form posts here to save or clear the reference).
+func modelSourceURL(id int64) string {
+	return fmt.Sprintf("/models/%d/source", id)
+}
+
+// displaySite capitalizes a source site for display ("thingiverse" ⇒
+// "Thingiverse") — the badge reads like a name while the storage stays
+// lowercase, like the tag names.
+func displaySite(site string) string {
+	if site == "" {
+		return ""
+	}
+	return strings.ToUpper(site[:1]) + site[1:]
 }
 
 // modelsPageURL builds the list-page URL for page (1-based) under sort,

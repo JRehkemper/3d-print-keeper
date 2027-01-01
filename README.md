@@ -25,12 +25,16 @@ startup. Then open <http://localhost:8080/>: today that serves the home
 page, the model pages (`/models/`, `/models/{id}`) with their upload forms
 (`/models/new`, `/models/{id}/versions/new`), the people pages
 (`/people/`), the tag list (`/tags/`) with the model list's `?tag=`
-filter, the section navigation (Search and Queue are visible stubs until
-their issues land), and a health endpoint at `/api/v1/healthz`
+filter, the search page (`/search/`) with full-text ranking and tag/format
+facets (issue 011; ADR 0004), the section navigation (Queue is a visible
+stub until its issue lands), and a health endpoint at `/api/v1/healthz`
 (machine-facing endpoints are versioned under `/api/v1/`, ADR 0009). G-code
 imports also extract the slicer's header metadata — printer, filament,
 nozzle, layer height, estimated time — and the model detail page shows it
-per file, with unknown fields marked.
+per file, with unknown fields marked. Models can carry a source reference
+— a Thingiverse or Printables link with an optional note — set on the
+new-model form or edited on the model detail page and shown as a badge;
+bookmarks only, the archive never fetches from the site.
 
 Notes for local use:
 

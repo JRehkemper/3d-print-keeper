@@ -52,7 +52,7 @@ templ ModelsList(models []db.Model, page, pages int, sort string, tag string) {
 						<td>{ m.FileCount }</td>
 						<td>
 							if m.SourceSite != nil {
-								{ *m.SourceSite }
+								{ displaySite(*m.SourceSite) }
 								if m.SourceURL != nil {
 									<a href={ *m.SourceURL }>↗</a>
 								}

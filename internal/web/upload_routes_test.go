@@ -77,6 +77,8 @@ func TestModelNewFormPage(t *testing.T) {
 		`name="name"`,
 		`name="description"`,
 		`name="label"`,
+		`name="source_url"`,
+		`name="source_note"`,
 		`name="files"`,
 		"multiple",
 	} {
@@ -141,6 +143,27 @@ func TestModelNewSubmitValidation(t *testing.T) {
 		}
 		if !strings.Contains(rec.Body.String(), "parse form") {
 			t.Errorf("parse error not shown inline: %s", rec.Body.String())
+		}
+	})
+
+	// The source URL is validated before any import (issue 017): a
+	// non-http(s) URL re-renders the form with the message and the
+	// submitted value — the chrome handler suffices, the validation
+	// runs before the pipeline.
+	t.Run("invalid source URL", func(t *testing.T) {
+		req := multipartUpload(t, "/models/new",
+			map[string]string{"name": "Bracket", "source_url": "ftp://example.com/x"},
+			[]uploadFile{{field: "files", filename: "bracket.stl", content: "solid"}})
+		rec := post(t, chromeHandler(), req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200 (form re-render)", rec.Code)
+		}
+		body := rec.Body.String()
+		if !strings.Contains(body, "must be http or https") {
+			t.Errorf("source validation error not shown inline: %s", body)
+		}
+		if !strings.Contains(body, `value="ftp://example.com/x"`) {
+			t.Errorf("re-rendered form lost the submitted URL: %s", body)
 		}
 	})
 }
