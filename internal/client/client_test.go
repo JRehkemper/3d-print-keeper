@@ -321,10 +321,57 @@ func TestDownloadEndToEnd(t *testing.T) {
 	})
 }
 
+// TestDownloadGET covers the plain-link path (issue 41): a GET to
+// /download carries the source URL as the ?url= query parameter — the
+// browser's <a href> click in the web UI's "download with client" links
+// — and saves the body like the POST path does.
+func TestDownloadGET(t *testing.T) {
+	dir := t.TempDir()
+	c, err := New(dir)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	srv := httptest.NewServer(c.Handler())
+	defer srv.Close()
+
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Disposition", `attachment; filename="bracket.gcode"`)
+		_, _ = fmt.Fprint(w, "GCODE-BYTES")
+	}))
+	defer source.Close()
+
+	resp, err := http.Get(srv.URL + "/download?url=" + url.QueryEscape(source.URL))
+	if err != nil {
+		t.Fatalf("GET /download: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %s, want 200", resp.Status)
+	}
+
+	var result downloadResult
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		t.Fatalf("decode result: %v", err)
+	}
+	if result.Status != "ok" {
+		t.Errorf("result = %+v, want status ok", result)
+	}
+
+	// The file landed under the save directory with its content.
+	data, err := os.ReadFile(filepath.Join(dir, "bracket.gcode"))
+	if err != nil {
+		t.Fatalf("read saved file: %v", err)
+	}
+	if string(data) != "GCODE-BYTES" {
+		t.Errorf("saved content = %q, want %q", data, "GCODE-BYTES")
+	}
+}
+
 // TestDownloadErrors covers the refusal paths (issue 40): malformed and
 // missing source URLs, unsupported content types and schemes, source
 // failures (404, unreachable, no filename), a traversal filename, and
-// the method guard. Every error answers with the JSON result shape.
+// the GET path's missing-parameter refusal (issue 41). Every error
+// answers with the JSON result shape.
 func TestDownloadErrors(t *testing.T) {
 	dir := t.TempDir()
 	c, err := New(dir)
@@ -424,9 +471,14 @@ func TestDownloadErrors(t *testing.T) {
 			wantErr:     "path separators",
 		},
 		{
-			name:       "GET is refused",
+			// Issue 41: GET is served now — the plain-link path.
+			// Without the ?url= parameter there is no source, and
+			// the refusal is the same 400 shape as the other parse
+			// errors.
+			name:       "GET without url is refused",
 			method:     http.MethodGet,
-			wantStatus: http.StatusMethodNotAllowed,
+			wantStatus: http.StatusBadRequest,
+			wantErr:    "no url query parameter",
 		},
 	}
 

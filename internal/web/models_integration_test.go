@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jrehkemper/3d-print-keeper/internal/client"
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
 	"github.com/jrehkemper/3d-print-keeper/internal/queue"
 	"github.com/jrehkemper/3d-print-keeper/internal/search"
@@ -196,6 +197,33 @@ func TestModelDetailPage(t *testing.T) {
 		// The labels seeded by seedModel show up.
 		if !strings.Contains(body, "version 2") {
 			t.Errorf("version label missing: %s", body)
+		}
+	})
+
+	t.Run("every file row offers the client download", func(t *testing.T) {
+		rec := get(t, h, fmt.Sprintf("/models/%d", id))
+		body := rec.Body.String()
+		// The plain download links are unchanged (issue 007): one per
+		// file row.
+		if n := strings.Count(body, `/api/v1/files/`); n < 3 {
+			t.Errorf("download links = %d, want at least 3", n)
+		}
+		// The client link (issue 41): one per file row, absolute
+		// (host from the request + the client's default port), the
+		// file's download URL encoded into ?url=.
+		for _, want := range []string{
+			"Download with client",
+			"lands in your client's directory",
+			fmt.Sprintf(`http://example.com:%d/api/v1/files/`, client.DefaultPort),
+			"?url=%2Fapi%2Fv1%2Ffiles%2F",
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("page lacks %q: %s", want, body)
+			}
+		}
+		// One client link per file row — the three seeded files.
+		if n := strings.Count(body, "Download with client"); n != 3 {
+			t.Errorf("client links = %d, want 3 (one per file row)", n)
 		}
 	})
 
