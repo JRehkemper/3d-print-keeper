@@ -1,6 +1,6 @@
 module github.com/jrehkemper/3d-print-keeper
 
-go 1.27.0
+go 1.27.5
 
 tool github.com/a-h/templ/cmd/templ
 

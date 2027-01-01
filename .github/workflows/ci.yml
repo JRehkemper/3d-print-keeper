@@ -1,5 +1,6 @@
-# CI pipeline (ADR 0007): lint → build → unit tests → integration.
-# `make check` is the local mirror of this workflow.
+# CI pipeline (ADR 0007): lint → build → unit tests → security → integration.
+# `make check` is the local mirror of this workflow (the security job has its
+# own `make security` target — it needs network and is slower).
 name: CI
 
 on:
@@ -47,6 +48,31 @@ jobs:
           go-version-file: go.mod
       - name: Unit tests
         run: go test ./...
+
+  security:
+    name: security
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install govulncheck and gosec
+        # CI/dev tools, version-pinned like golangci-lint (ADR 0007) — not
+        # go.mod dependencies, so ADR 0006's vetted set is unchanged (issue
+        # 52 asked for both scans as a pre-merge gate).
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.31.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Known vulnerabilities (govulncheck)
+        # Scans the module graph and the code paths that reach it against
+        # the vuln.go.dev database (issue 52).
+        run: govulncheck ./...
+      - name: Security lint (gosec)
+        # Static security analysis; the codebase's by-design file access
+        # carries #nosec justifications (issue 52).
+        run: gosec ./...
 
   integration:
     name: integration
