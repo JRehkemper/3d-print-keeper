@@ -92,3 +92,13 @@ code {
   border: 1px solid var(--border);
   display: block;
 }
+
+/* Attached images on the detail page (issue 70): photos and reference
+ * shots, linked thumbnails served with the blob's own content type. */
+.detail-thumb {
+  width: 8rem;
+  height: 8rem;
+  object-fit: contain;
+  border: 1px solid var(--border);
+  display: block;
+}

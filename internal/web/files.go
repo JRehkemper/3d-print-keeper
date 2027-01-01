@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -37,6 +38,18 @@ var downloadContentTypes = map[string]string{
 // defaultDownloadContentType is served for formats without a confident
 // mapping (stl, ply, off, amf, unknown).
 const defaultDownloadContentType = "application/octet-stream"
+
+// imageContentTypes maps image extensions to their Content-Type. The
+// 'image' format (issue 70) covers several image types, so its content
+// type is derived from the file's extension within the format; an
+// extension outside the map falls back to octet-stream below.
+var imageContentTypes = map[string]string{
+	"png":  "image/png",
+	"jpg":  "image/jpeg",
+	"jpeg": "image/jpeg",
+	"gif":  "image/gif",
+	"webp": "image/webp",
+}
 
 // handleFileDownload serves GET /api/v1/files/{id}/download (issue 007): the
 // file's blob, streamed under its original filename. A non-numeric or
@@ -80,7 +93,7 @@ func downloadFile(w http.ResponseWriter, r *http.Request, deps Deps, f db.File) 
 		defer func() { _ = rc.Close() }()
 
 		w.Header().Set("Content-Disposition", contentDisposition(f.OriginalName))
-		w.Header().Set("Content-Type", downloadContentType(f.Format))
+		w.Header().Set("Content-Type", downloadContentType(f.Format, f.OriginalName))
 		// The row knows the size — telling the browser up front lets it
 		// show download progress.
 		w.Header().Set("Content-Length", strconv.FormatInt(f.Size, 10))
@@ -114,9 +127,19 @@ func clientDownloadURL(host string, id int64) string {
 		host, client.DefaultPort, fileDownloadURL(id), url.QueryEscape(fileDownloadURL(id)))
 }
 
-// downloadContentType returns the Content-Type for a file_format name:
-// the mapped type when known, application/octet-stream otherwise.
-func downloadContentType(format string) string {
+// downloadContentType returns the Content-Type for a file: the mapped
+// type when the format has a confident one, the extension-derived type
+// for the image format (issue 70 — one format, several image types),
+// application/octet-stream otherwise. originalName supplies the
+// extension for images; the other formats ignore it.
+func downloadContentType(format, originalName string) string {
+	if format == "image" {
+		ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(originalName), "."))
+		if ct, ok := imageContentTypes[ext]; ok {
+			return ct
+		}
+		return defaultDownloadContentType
+	}
 	if ct, ok := downloadContentTypes[format]; ok {
 		return ct
 	}

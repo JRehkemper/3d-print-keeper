@@ -49,27 +49,38 @@ func TestContentDisposition(t *testing.T) {
 
 // TestDownloadContentType covers the format → Content-Type mapping
 // (issue 007): known text/zip formats, the octet-stream default for
-// everything else.
+// everything else — and the image format's extension-derived types
+// (issue 70), including the case-insensitive and dot-less forms and
+// the octet-stream fallback for an extension outside the image map.
 func TestDownloadContentType(t *testing.T) {
 	tests := []struct {
 		format string
+		name   string
 		want   string
 	}{
-		{"gcode", "text/plain; charset=utf-8"},
-		{"obj", "text/plain; charset=utf-8"},
-		{"step", "text/plain; charset=utf-8"},
-		{"stp", "text/plain; charset=utf-8"},
-		{"3mf", "application/zip"},
-		{"stl", "application/octet-stream"}, // binary mesh: no confident type
-		{"ply", "application/octet-stream"}, // ascii or binary: ambiguous
-		{"unknown", "application/octet-stream"},
-		{"", "application/octet-stream"},
+		{"gcode", "bracket.gcode", "text/plain; charset=utf-8"},
+		{"obj", "mesh.obj", "text/plain; charset=utf-8"},
+		{"step", "part.step", "text/plain; charset=utf-8"},
+		{"stp", "part.stp", "text/plain; charset=utf-8"},
+		{"3mf", "print.3mf", "application/zip"},
+		{"stl", "bracket.stl", "application/octet-stream"}, // binary mesh: no confident type
+		{"ply", "scan.ply", "application/octet-stream"},    // ascii or binary: ambiguous
+		{"unknown", "file.xyz", "application/octet-stream"},
+		{"", "whatever", "application/octet-stream"},
+		// Images: one format, several types, derived from the extension.
+		{"image", "photo.png", "image/png"},
+		{"image", "PHOTO.PNG", "image/png"},
+		{"image", "photo.jpg", "image/jpeg"},
+		{"image", "photo.jpeg", "image/jpeg"},
+		{"image", "anim.gif", "image/gif"},
+		{"image", "shot.webp", "image/webp"},
+		{"image", "noextension", "application/octet-stream"}, // outside the map
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.format, func(t *testing.T) {
-			if got := downloadContentType(tt.format); got != tt.want {
-				t.Errorf("downloadContentType(%q) = %q, want %q", tt.format, got, tt.want)
+		t.Run(tt.format+"/"+tt.name, func(t *testing.T) {
+			if got := downloadContentType(tt.format, tt.name); got != tt.want {
+				t.Errorf("downloadContentType(%q, %q) = %q, want %q", tt.format, tt.name, got, tt.want)
 			}
 		})
 	}

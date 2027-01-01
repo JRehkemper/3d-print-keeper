@@ -33,6 +33,15 @@ func TestFromExtension(t *testing.T) {
 		{"amf", "amf"},
 		{"ply", "ply"},
 		{"off", "off"},
+		// Image extensions map to the seeded 'image' format (issue 70).
+		{"png", "image"},
+		{"PNG", "image"},
+		{".png", "image"},
+		{"jpg", "image"},
+		{"JPG", "image"},
+		{".jpeg", "image"},
+		{"gif", "image"},
+		{"webp", "image"},
 		// Unknown extensions — and degenerate inputs — map to unknown.
 		{"xyz", "unknown"},
 		{".xyz", "unknown"},
@@ -61,6 +70,8 @@ func TestForPath(t *testing.T) {
 		{"/data/uploads/Bracket.STL", "stl"},
 		{"dir/slicer.gcode", "gcode"},
 		{"model.3mf", "3mf"},
+		{"photo.png", "image"},
+		{"photos/Bracket.JPG", "image"},
 		{"notes.txt", "unknown"},
 		{"noextension", "unknown"},
 		{"archive.tar.gz", "unknown"}, // only the last extension counts

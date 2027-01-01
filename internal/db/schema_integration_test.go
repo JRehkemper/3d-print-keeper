@@ -70,7 +70,9 @@ func TestCoreSchema(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ListFileFormats: %v", err)
 		}
-		want := []string{"3mf", "amf", "gcode", "obj", "off", "ply", "step", "stl", "stp", "unknown"}
+		// The seeded set grows with migration 0009's 'image' format
+		// (issue 70).
+		want := []string{"3mf", "amf", "gcode", "image", "obj", "off", "ply", "step", "stl", "stp", "unknown"}
 		if !slices.Equal(names, want) {
 			t.Errorf("file formats = %v, want %v", names, want)
 		}
