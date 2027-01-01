@@ -25,15 +25,17 @@ var queueStatusOptions = []struct{ value, label string }{
 // G-code file — with its status filter (default: the open requests) and
 // the message carried by a redirect (?msg=). The form is a plain GET —
 // no JS needed — and the current status comes back as the filter's
-// value, so re-filtering keeps the view. The status buttons that move
-// requests through the lifecycle land with the issue's transition
-// commit; until then the page is the read-only order list.
+// value, so re-filtering keeps the view. choices maps each model id to
+// its G-code files — the choose-file dropdowns' options (the handler
+// reads them once per model, the detail page's N+1 tolerance). Each row
+// carries the status buttons that move the request through the lifecycle
+// and the choose-file form that records which G-code was used.
 //
 // The timestamps render as dates (the pages' convention) and NULL ones
 // as an em dash; the chosen file's name and id come from the same join,
 // so the name's presence is the guard for both (the schema's foreign
 // key keeps them consistent).
-templ QueueList(entries []queue.DisplayRequest, status, msg string) {
+templ QueueList(entries []queue.DisplayRequest, choices map[int64][]db.File, status, msg string) {
 	<h2>Print queue</h2>
 	if msg != "" {
 		<p class="message">{ msg }</p>
@@ -79,7 +81,7 @@ templ QueueList(entries []queue.DisplayRequest, status, msg string) {
 			</thead>
 			<tbody>
 				for _, e := range entries {
-					@QueueRow(e)
+					@QueueRow(e, choices[e.ModelID])
 				}
 			</tbody>
 		</table>
@@ -89,14 +91,18 @@ templ QueueList(entries []queue.DisplayRequest, status, msg string) {
 // QueueRow is one print request's row (issue 016): the joined display
 // cells plus the status buttons valid from the current status — Schedule
 // and Cancel while requested, Mark printed and Cancel while scheduled;
-// terminal rows carry none. The row's id is the HTMX swap target of the
-// buttons (queueRowTarget).
+// terminal rows carry none — and the choose-file form: a dropdown of the
+// model's G-code files (gcodeFiles, the row's options) posting to
+// queue.ChooseFile, which verifies the choice belongs to the model. The
+// row's id is the HTMX swap target of the buttons (queueRowTarget); the
+// choose form is a plain post (the issue asks HTMX only for the status
+// buttons).
 //
 // Which buttons the template renders is presentation only: the queue
 // service's state machine (issue 015) is the single source of truth, and
 // a crafted post naming an impossible target is rejected there exactly
 // like a button would be.
-templ QueueRow(e queue.DisplayRequest) {
+templ QueueRow(e queue.DisplayRequest, gcodeFiles []db.File) {
 	<tr id={ queueRowID(e.ID) }>
 		<td><a href={ modelURL(e.ModelID) }>{ e.ModelName }</a></td>
 		<td><a href={ personEditURL(e.PersonID) }>{ e.PersonName }</a></td>
@@ -135,6 +141,20 @@ templ QueueRow(e queue.DisplayRequest) {
 				<a href={ fileDownloadURL(*e.ChosenFileID) }>{ *e.ChosenFileName }</a>
 			} else {
 				—
+			}
+			if len(gcodeFiles) > 0 {
+				<form method="post" action={ queueChooseURL(e.ID) }>
+					<select name="file_id" aria-label="Chosen G-code file">
+						for _, f := range gcodeFiles {
+							if e.ChosenFileID != nil && *e.ChosenFileID == f.ID {
+								<option selected value={ strconv.FormatInt(f.ID, 10) }>{ f.OriginalName }</option>
+							} else {
+								<option value={ strconv.FormatInt(f.ID, 10) }>{ f.OriginalName }</option>
+							}
+						}
+					</select>
+					<button type="submit">Choose</button>
+				</form>
 			}
 		</td>
 		<td>

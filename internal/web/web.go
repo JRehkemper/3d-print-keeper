@@ -90,6 +90,9 @@ type Deps struct {
 //     (Schedule / Mark printed / Cancel row buttons): plain posts take
 //     the PRG redirect, htmx requests the swapped row or rejection
 //     message (issue 016);
+//   - POST /queue/{id}/choose records the request's chosen G-code file
+//     (the row's dropdown; the service verifies it belongs to the
+//     model) (issue 016);
 //   - GET /search and GET /search/ search the archive by name,
 //     description, version notes, and tag names, ranked, with tag and
 //     format facets (issue 011; the ADR 0004 seam);
@@ -143,6 +146,10 @@ func Handler(deps Deps) http.Handler {
 	// with their target status in the status field; the plain form post
 	// and htmx's partial request share the route.
 	mux.HandleFunc("POST /queue/{id}/status", handleQueueStatusTransition(deps))
+	// The choose-file form (issue 016): a row's G-code dropdown posts
+	// here with the file id; queue.ChooseFile verifies it belongs to the
+	// request's model.
+	mux.HandleFunc("POST /queue/{id}/choose", handleQueueChooseFile(deps))
 	// The search page (issue 011): {$} matches "/search" and "/search/"
 	// exactly, like the models, queue, and people routes; the nav link
 	// points at the trailing-slash form.

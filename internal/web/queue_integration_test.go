@@ -153,6 +153,24 @@ func TestQueueListPage(t *testing.T) {
 		}
 	})
 
+	t.Run("the choose-file dropdown offers the model's G-code files", func(t *testing.T) {
+		rec := get(t, h, "/queue/")
+		body := rec.Body.String()
+		// r1's Benchy row offers Benchy's one G-code file, unchosen.
+		benchyFileID := seedModelFileID(ctx, t, d, benchyID)
+		if !strings.Contains(body, fmt.Sprintf(`<option value="%d">Benchy-v1.gcode</option>`, benchyFileID)) {
+			t.Errorf("Benchy row lacks the unchosen option: %s", body)
+		}
+		// r2's Wall Mount row echoes its chosen file as selected.
+		if !strings.Contains(body, fmt.Sprintf(`<option selected value="%d">wall.gcode</option>`, wallFileID)) {
+			t.Errorf("r2's chosen option is not selected: %s", body)
+		}
+		// The form posts the file id under file_id.
+		if !strings.Contains(body, `name="file_id"`) {
+			t.Errorf("choose form lacks the file_id field: %s", body)
+		}
+	})
+
 	t.Run("the status filter narrows", func(t *testing.T) {
 		tests := []struct {
 			name     string
@@ -472,10 +490,15 @@ func TestQueueStatusButtons(t *testing.T) {
 		t.Errorf("scheduled row offers Schedule: %s", scheduledRow)
 	}
 
-	// The terminal (printed) row offers nothing.
+	// The terminal (printed) row offers no status button — the state
+	// machine has nowhere left to go. The choose-file form is data, not
+	// a transition (queue.ChooseFile allows it in any state), so it
+	// stays on every row that has G-code files.
 	printedRow := rowHTML(t, body, printed.ID)
-	if strings.Contains(printedRow, "<button") {
-		t.Errorf("printed row offers a button: %s", printedRow)
+	for _, unwanted := range []string{">Schedule<", ">Mark printed<", ">Cancel<"} {
+		if strings.Contains(printedRow, unwanted) {
+			t.Errorf("printed row offers a status button %q: %s", unwanted, printedRow)
+		}
 	}
 
 	// Every button is a plain form post with the HTMX swap attributes.
@@ -663,6 +686,21 @@ func TestQueueStatusTransition(t *testing.T) {
 	})
 }
 
+// seedModelFileID returns the id of modelID's first G-code file — the
+// option the choose-file dropdowns offer — failing the test when the
+// model has none.
+func seedModelFileID(ctx context.Context, t *testing.T, d *db.TestDB, modelID int64) int64 {
+	t.Helper()
+	files, err := db.ListGcodeFilesOfModel(ctx, d.Pool, modelID)
+	if err != nil {
+		t.Fatalf("ListGcodeFilesOfModel: %v", err)
+	}
+	if len(files) == 0 {
+		t.Fatalf("model %d has no G-code files", modelID)
+	}
+	return files[0].ID
+}
+
 // findRequestByID re-reads a request by id from the queue's own listing,
 // failing the test when it is absent — the "state unchanged" re-read of
 // the refusal paths.
@@ -679,4 +717,108 @@ func findRequestByID(ctx context.Context, t *testing.T, svc *queue.Service, id i
 	}
 	t.Fatalf("request %d absent from ListAll", id)
 	return queue.Request{}
+}
+
+// TestQueueChooseFile covers the choose-file form end to end (issue
+// 016): a valid choice is recorded by queue.ChooseFile — which verifies
+// the file belongs to the request's model — and the outcome travels back
+// in ?msg=, the plain form post's PRG fallback. A file of another model,
+// a malformed or missing file_id, a missing request, and a non-numeric
+// id are each refused their own way.
+func TestQueueChooseFile(t *testing.T) {
+	ctx := t.Context()
+	h, d := archiveHandler(t)
+	svc := queue.New(d.Pool)
+
+	benchyID := d.SeedModel(ctx, t, "Benchy")
+	benchyVersionID := d.SeedVersion(ctx, t, benchyID, 1, "version 1")
+	benchyFileID, _ := d.SeedFile(ctx, t, benchyVersionID, "benchy.gcode", "gcode", "gcode bytes")
+
+	wallID := seedModel(ctx, t, d, "Wall Mount", 1)
+	wallFileID := seedModelFileID(ctx, t, d, wallID)
+
+	adaID, err := db.InsertPerson(ctx, d.Pool, "Ada", nil, nil)
+	if err != nil {
+		t.Fatalf("InsertPerson: %v", err)
+	}
+
+	t.Run("a valid choice is recorded", func(t *testing.T) {
+		req, err := svc.Create(ctx, benchyID, adaID, "")
+		if err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+		rec := postForm(t, h, fmt.Sprintf("/queue/%d/choose", req.ID), url.Values{
+			"file_id": {fmt.Sprint(benchyFileID)},
+		})
+		if msg := queueRedirectMsg(t, rec); msg != "G-code file chosen." {
+			t.Errorf("msg = %q, want %q", msg, "G-code file chosen.")
+		}
+		// The request now names the chosen file — the service wrote it.
+		disp, err := svc.GetDisplay(ctx, req.ID)
+		if err != nil {
+			t.Fatalf("GetDisplay: %v", err)
+		}
+		if disp.ChosenFileID == nil || *disp.ChosenFileID != benchyFileID {
+			t.Errorf("ChosenFileID = %+v, want %d", disp.ChosenFileID, benchyFileID)
+		}
+		if disp.ChosenFileName == nil || *disp.ChosenFileName != "benchy.gcode" {
+			t.Errorf("ChosenFileName = %+v, want benchy.gcode", disp.ChosenFileName)
+		}
+	})
+
+	t.Run("a file of another model is refused", func(t *testing.T) {
+		req, err := svc.Create(ctx, benchyID, adaID, "")
+		if err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+		rec := postForm(t, h, fmt.Sprintf("/queue/%d/choose", req.ID), url.Values{
+			"file_id": {fmt.Sprint(wallFileID)},
+		})
+		if msg := queueRedirectMsg(t, rec); msg != "That file does not belong to the request's model." {
+			t.Errorf("msg = %q, want the foreign-file refusal", msg)
+		}
+		// Nothing was chosen.
+		if got := findRequestByID(ctx, t, svc, req.ID); got.ChosenFileID != nil {
+			t.Errorf("ChosenFileID = %+v, want nil after the refusal", got.ChosenFileID)
+		}
+	})
+
+	t.Run("a missing, malformed, or non-positive file_id is refused", func(t *testing.T) {
+		req, err := svc.Create(ctx, benchyID, adaID, "")
+		if err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+		for _, values := range []url.Values{
+			{},                   // the field is absent
+			{"file_id": {"abc"}}, // not a number
+			{"file_id": {"0"}},   // not positive
+			{"file_id": {"-3"}},  // negative
+		} {
+			rec := postForm(t, h, fmt.Sprintf("/queue/%d/choose", req.ID), values)
+			if msg := queueRedirectMsg(t, rec); msg != "Choose one of the model's G-code files." {
+				t.Errorf("values %v: msg = %q, want the refusal", values, msg)
+			}
+		}
+	})
+
+	t.Run("a missing request gets the 404 page", func(t *testing.T) {
+		rec := postForm(t, h, "/queue/999999/choose", url.Values{
+			"file_id": {fmt.Sprint(benchyFileID)},
+		})
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404", rec.Code)
+		}
+		if !strings.Contains(rec.Body.String(), "Page not found") {
+			t.Errorf("404 page missing: %s", rec.Body.String())
+		}
+	})
+
+	t.Run("a non-numeric id gets the 404 page", func(t *testing.T) {
+		rec := postForm(t, h, "/queue/abc/choose", url.Values{
+			"file_id": {fmt.Sprint(benchyFileID)},
+		})
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404", rec.Code)
+		}
+	})
 }

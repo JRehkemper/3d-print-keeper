@@ -188,6 +188,61 @@ func TestListVersions(t *testing.T) {
 	}
 }
 
+// TestListGcodeFilesOfModel covers the choose-file read (issue 016):
+// the G-code files of a model's versions, across versions, in version
+// order — and nothing else. Non-G-code files of the same model are
+// excluded; a model without versions or without G-code files yields an
+// empty list, not an error.
+func TestListGcodeFilesOfModel(t *testing.T) {
+	ctx := t.Context()
+	d := NewTestDB(ctx, t, "")
+
+	id := d.SeedModel(ctx, t, "bracket")
+	v1 := d.SeedVersion(ctx, t, id, 1, "")
+	d.SeedFile(ctx, t, v1, "bracket-v1.gcode", "gcode", "content of v1")
+	d.SeedFile(ctx, t, v1, "bracket-v1.stl", "stl", "content of v1 stl")
+	v2 := d.SeedVersion(ctx, t, id, 2, "")
+	d.SeedFile(ctx, t, v2, "bracket-v2.gcode", "gcode", "content of v2")
+
+	files, err := ListGcodeFilesOfModel(ctx, d.Pool, id)
+	if err != nil {
+		t.Fatalf("ListGcodeFilesOfModel: %v", err)
+	}
+	if len(files) != 2 {
+		t.Fatalf("len = %d, want the 2 G-code files only", len(files))
+	}
+	// Version order, and the STL excluded.
+	if files[0].OriginalName != "bracket-v1.gcode" || files[1].OriginalName != "bracket-v2.gcode" {
+		t.Errorf("order = %q, %q; want bracket-v1.gcode, bracket-v2.gcode", files[0].OriginalName, files[1].OriginalName)
+	}
+	for _, f := range files {
+		if f.Format != "gcode" {
+			t.Errorf("file %q has format %q, want gcode", f.OriginalName, f.Format)
+		}
+	}
+
+	// A model without versions, and one without G-code files: empty.
+	empty := d.SeedModel(ctx, t, "empty")
+	none, err := ListGcodeFilesOfModel(ctx, d.Pool, empty)
+	if err != nil {
+		t.Fatalf("ListGcodeFilesOfModel(empty): %v", err)
+	}
+	if len(none) != 0 {
+		t.Errorf("model without versions has %d files, want 0", len(none))
+	}
+
+	onlySTL := d.SeedModel(ctx, t, "stl-only")
+	stlV := d.SeedVersion(ctx, t, onlySTL, 1, "")
+	d.SeedFile(ctx, t, stlV, "thing.stl", "stl", "content")
+	stlNone, err := ListGcodeFilesOfModel(ctx, d.Pool, onlySTL)
+	if err != nil {
+		t.Fatalf("ListGcodeFilesOfModel(stl-only): %v", err)
+	}
+	if len(stlNone) != 0 {
+		t.Errorf("STL-only model has %d G-code files, want 0", len(stlNone))
+	}
+}
+
 // TestListFilesAndDownloadRow covers the file reads (issue 007): the
 // per-version listing and the download row (blob hash, name, format,
 // size).

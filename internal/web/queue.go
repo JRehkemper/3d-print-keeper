@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -8,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
 	"github.com/jrehkemper/3d-print-keeper/internal/errs"
 	"github.com/jrehkemper/3d-print-keeper/internal/queue"
@@ -38,8 +40,35 @@ func handleQueueList(deps Deps) http.HandlerFunc {
 			renderPage(w, r, http.StatusInternalServerError, "Queue", InternalError())
 			return
 		}
-		renderPage(w, r, 0, "Queue", QueueList(entries, status, r.URL.Query().Get("msg")))
+		// The choose-file dropdowns' choices, one query per model (the
+		// detail page's N+1 tolerance; rows of one model share theirs).
+		choices, err := gcodeChoices(r.Context(), deps.Pool, entries)
+		if err != nil {
+			slog.Error("web: list gcode files for queue", "error", err)
+			renderPage(w, r, http.StatusInternalServerError, "Queue", InternalError())
+			return
+		}
+		renderPage(w, r, 0, "Queue", QueueList(entries, choices, status, r.URL.Query().Get("msg")))
 	}
+}
+
+// gcodeChoices returns, per model id named in entries, the G-code files
+// the queue page's choose-file dropdowns offer (issue 016): one query
+// per model, cached by id — rows of the same model share their choices.
+// The detail page's N+1 is the established tolerance at personal scale.
+func gcodeChoices(ctx context.Context, pool *pgxpool.Pool, entries []queue.DisplayRequest) (map[int64][]db.File, error) {
+	choices := make(map[int64][]db.File, len(entries))
+	for _, e := range entries {
+		if _, ok := choices[e.ModelID]; ok {
+			continue
+		}
+		files, err := db.ListGcodeFilesOfModel(ctx, pool, e.ModelID)
+		if err != nil {
+			return nil, fmt.Errorf("web: list gcode files of model %d: %w", e.ModelID, err)
+		}
+		choices[e.ModelID] = files
+	}
+	return choices, nil
 }
 
 // normalizeQueueStatus canonicalizes the ?status= parameter (issue
@@ -184,6 +213,50 @@ func handleQueueStatusTransition(deps Deps) http.HandlerFunc {
 	}
 }
 
+// handleQueueChooseFile serves POST /queue/{id}/choose (issue 016): the
+// row's choose-file form. The file id is the form's file_id field; the
+// write is queue.ChooseFile — the service verifies the file exists and
+// belongs to the request's model (errs.ErrFileNotOfModel), so the
+// handler stays out of the validation. The issue asks HTMX only for the
+// status buttons, so this is a plain form post: the PRG redirect back to
+// the queue list carries the outcome in ?msg=, the fallback every form
+// here uses. A missing request gets the 404 page; a file that does not
+// belong to the model comes back as a message; anything else is the 500
+// page.
+func handleQueueChooseFile(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || id <= 0 {
+			renderPage(w, r, http.StatusNotFound, "Not found", NotFound(r.URL.Path))
+			return
+		}
+		fileID, err := strconv.ParseInt(strings.TrimSpace(r.PostFormValue("file_id")), 10, 64)
+		if err != nil || fileID <= 0 {
+			redirectWithMessage(w, r, "/queue/", "Choose one of the model's G-code files.")
+			return
+		}
+
+		_, err = deps.Queue.ChooseFile(r.Context(), id, fileID)
+		switch {
+		case errors.Is(err, errs.ErrRequestNotFound):
+			renderPage(w, r, http.StatusNotFound, "Not found", NotFound(r.URL.Path))
+		case errors.Is(err, errs.ErrFileNotOfModel):
+			redirectWithMessage(w, r, "/queue/", "That file does not belong to the request's model.")
+		case err != nil:
+			slog.Error("web: choose file for print request", "id", id, "file", fileID, "error", err)
+			renderPage(w, r, http.StatusInternalServerError, "Queue", InternalError())
+		default:
+			redirectWithMessage(w, r, "/queue/", "G-code file chosen.")
+		}
+	}
+}
+
+// queueChooseURL builds the choose-file action URL of request id (issue
+// 016): the row's dropdown posts here with the file id in file_id.
+func queueChooseURL(id int64) string {
+	return fmt.Sprintf("/queue/%d/choose", id)
+}
+
 // replyQueueTransitionRejected answers a transition that wrote nothing —
 // the state machine said no — with the reason: a plain form post gets
 // the PRG redirect back to the queue list with ?msg= (the no-JS
@@ -202,7 +275,9 @@ func replyQueueTransitionRejected(w http.ResponseWriter, r *http.Request, msg st
 
 // replyQueueTransitionMoved answers a successful transition: a plain
 // form post redirects back to the queue list with a confirmation, an
-// htmx request gets the re-read row swapped in place of the old one.
+// htmx request gets the re-read row swapped in place of the old one —
+// with its model's G-code choices, so the fragment matches what the
+// list page would render.
 func replyQueueTransitionMoved(deps Deps, w http.ResponseWriter, r *http.Request, id int64, to queue.Status) {
 	if isHTMXRequest(r) {
 		entry, err := deps.Queue.GetDisplay(r.Context(), id)
@@ -211,8 +286,14 @@ func replyQueueTransitionMoved(deps Deps, w http.ResponseWriter, r *http.Request
 			renderPage(w, r, http.StatusInternalServerError, "Queue", InternalError())
 			return
 		}
+		files, err := db.ListGcodeFilesOfModel(r.Context(), deps.Pool, entry.ModelID)
+		if err != nil {
+			slog.Error("web: list gcode files for queue row", "model", entry.ModelID, "error", err)
+			renderPage(w, r, http.StatusInternalServerError, "Queue", InternalError())
+			return
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if err := QueueRow(entry).Render(r.Context(), w); err != nil {
+		if err := QueueRow(entry, files).Render(r.Context(), w); err != nil {
 			slog.Error("web: render queue row", "error", err)
 		}
 		return
