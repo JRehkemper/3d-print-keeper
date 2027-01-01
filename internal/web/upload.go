@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
 	"github.com/jrehkemper/3d-print-keeper/internal/ingest"
+	"github.com/jrehkemper/3d-print-keeper/internal/source"
 )
 
 // This file holds the upload forms (issue 008): the new-model upload
@@ -26,17 +27,31 @@ import (
 // posts that work without JS: on success the request redirects to the
 // model detail with a message (PRG); on failure the form re-renders with
 // the submitted values and the wrapped error — validation never 500s.
+// The new-model form also carries the source reference (issue 017):
+// URL and note fields, validated before any file is imported.
 
 // uploadFormMaxMemory bounds the in-memory buffer for multipart parsing:
 // file parts beyond it spill to disk, so no full upload is ever held in
 // memory (the issue's streaming requirement).
 const uploadFormMaxMemory = 1 << 20
 
+// newModelForm holds the new-model upload form's text fields (issue 008,
+// plus the source reference of issue 017): the submitted values kept
+// together so the re-render paths hand them back as one — six positional
+// strings would be easy to transpose.
+type newModelForm struct {
+	name        string
+	description string
+	label       string
+	sourceURL   string
+	sourceNote  string
+}
+
 // handleModelNewForm serves GET /models/new: the new-model upload form
 // (issue 008). It touches no dependencies — the form is static.
 func handleModelNewForm(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		renderPage(w, r, 0, "New model", ModelNewForm("", "", "", ""))
+		renderPage(w, r, 0, "New model", ModelNewForm(newModelForm{}, ""))
 	}
 }
 
@@ -52,7 +67,7 @@ func handleModelNewSubmit(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		form, files, err := parseUploadFiles(r)
 		if err != nil {
-			renderPage(w, r, 0, "New model", ModelNewForm("", "", "", err.Error()))
+			renderPage(w, r, 0, "New model", ModelNewForm(newModelForm{}, err.Error()))
 			return
 		}
 		defer func() { _ = form.RemoveAll() }()
@@ -60,14 +75,29 @@ func handleModelNewSubmit(deps Deps) http.HandlerFunc {
 		name := strings.TrimSpace(r.PostFormValue("name"))
 		description := strings.TrimSpace(r.PostFormValue("description"))
 		label := strings.TrimSpace(r.PostFormValue("label"))
+		sourceURL := strings.TrimSpace(r.PostFormValue("source_url"))
+		sourceNote := strings.TrimSpace(r.PostFormValue("source_note"))
+		submitted := newModelForm{name: name, description: description, label: label, sourceURL: sourceURL, sourceNote: sourceNote}
 
 		if name == "" {
-			renderPage(w, r, 0, "New model", ModelNewForm(name, description, label, "A model name is required."))
+			renderPage(w, r, 0, "New model", ModelNewForm(submitted, "A model name is required."))
 			return
 		}
 		if len(files) == 0 {
-			renderPage(w, r, 0, "New model", ModelNewForm(name, description, label, "At least one file is required."))
+			renderPage(w, r, 0, "New model", ModelNewForm(submitted, "At least one file is required."))
 			return
+		}
+
+		// The source reference (issue 017) is validated before any
+		// file is imported: a bad URL fails fast and creates nothing.
+		var site string
+		if sourceURL != "" {
+			var err error
+			site, err = source.Parse(sourceURL)
+			if err != nil {
+				renderPage(w, r, 0, "New model", ModelNewForm(submitted, err.Error()))
+				return
+			}
 		}
 
 		var modelID int64
@@ -82,7 +112,7 @@ func handleModelNewSubmit(deps Deps) http.HandlerFunc {
 			path, err := stageUploadFile(fh)
 			if err != nil {
 				slog.Error("web: stage upload", "file", fh.Filename, "error", err)
-				renderPage(w, r, 0, "New model", ModelNewForm(name, description, label, err.Error()))
+				renderPage(w, r, 0, "New model", ModelNewForm(submitted, err.Error()))
 				return
 			}
 
@@ -92,7 +122,7 @@ func handleModelNewSubmit(deps Deps) http.HandlerFunc {
 			_ = os.RemoveAll(filepath.Dir(path))
 			if err != nil {
 				slog.Error("web: upload import", "file", fh.Filename, "error", err)
-				renderPage(w, r, 0, "New model", ModelNewForm(name, description, label, err.Error()))
+				renderPage(w, r, 0, "New model", ModelNewForm(submitted, err.Error()))
 				return
 			}
 
@@ -100,6 +130,25 @@ func handleModelNewSubmit(deps Deps) http.HandlerFunc {
 				modelID = res.ModelID
 			}
 			imported++
+		}
+
+		// With the model created: store the source reference. A write
+		// failure does not undo the import — the model exists either
+		// way, and the detail page's source form (issue 017) is the
+		// way to fix it.
+		if sourceURL != "" || sourceNote != "" {
+			var urlArg, siteArg, noteArg *string
+			if sourceURL != "" {
+				urlArg, siteArg = &sourceURL, &site
+			}
+			if sourceNote != "" {
+				noteArg = &sourceNote
+			}
+			if err := db.UpdateModelSource(r.Context(), deps.Pool, modelID, urlArg, siteArg, noteArg); err != nil {
+				slog.Error("web: save model source", "model", modelID, "error", err)
+				redirectWithMessage(w, r, modelURL(modelID), fmt.Sprintf("Created %q (%s), but the source reference could not be saved.", name, filesLabel(imported)))
+				return
+			}
 		}
 
 		redirectWithMessage(w, r, modelURL(modelID), fmt.Sprintf("Created %q (%s).", name, filesLabel(imported)))

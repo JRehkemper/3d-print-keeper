@@ -25,12 +25,16 @@ startup. Then open <http://localhost:8080/>: today that serves the home
 page, the model pages (`/models/`, `/models/{id}`) with their upload forms
 (`/models/new`, `/models/{id}/versions/new`), the people pages
 (`/people/`), the tag list (`/tags/`) with the model list's `?tag=`
-filter, the section navigation (Search and Queue are visible stubs until
-their issues land), and a health endpoint at `/api/v1/healthz`
+filter, the search page (`/search/`) with full-text ranking and tag/format
+facets (issue 011; ADR 0004), the section navigation (Queue is a visible
+stub until its issue lands), and a health endpoint at `/api/v1/healthz`
 (machine-facing endpoints are versioned under `/api/v1/`, ADR 0009). G-code
 imports also extract the slicer's header metadata — printer, filament,
 nozzle, layer height, estimated time — and the model detail page shows it
-per file, with unknown fields marked.
+per file, with unknown fields marked. Models can carry a source reference
+— a Thingiverse or Printables link with an optional note — set on the
+new-model form or edited on the model detail page and shown as a badge;
+bookmarks only, the archive never fetches from the site.
 
 Notes for local use:
 
@@ -66,7 +70,7 @@ manage the schema by hand:
 ./keeper migrate down 1     # revert the last migration
 ```
 
-The `backup` subcommand is a stub until issue 018 lands.
+Backup and restore ship as subcommands — see the Usage section below.
 
 ## Usage
 
@@ -81,6 +85,15 @@ The `backup` subcommand is a stub until issue 018 lands.
   adds a version) archive files through the browser, reusing the same
   ingest pipeline as the CLI.
 - `keeper migrate up | down [N] | status` — manual migration tooling.
+- `keeper backup [--out DIR]` — archive the collection: a timestamped
+  `pg_dump` of the database plus a `tar.gz` of the blob store, written
+  under `BACKUP_DIR` (or `--out DIR`). In the compose stack:
+  `docker compose exec app keeper backup` — the app image ships the
+  PostgreSQL 18 client tools.
+- `keeper restore --from DIR --confirm` — rebuild the database and the
+  blob store from the newest backup pair in `DIR`. Destructive by
+  design: the `--confirm` flag is required, and the app should be
+  stopped while restoring.
 - `keeper client [--port N] [--dir DIR]` — the localhost download helper
   (issue 40): a small server on 127.0.0.1 (default port 7788; never
   0.0.0.0) that fetches a URL — typically the server's

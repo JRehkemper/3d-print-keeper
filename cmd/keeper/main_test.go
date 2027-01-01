@@ -10,9 +10,11 @@ import (
 // TestRunSubcommandDispatch checks the subcommand router, including the
 // error paths of the migrate subcommand (issue 002: bad/missing
 // DATABASE_URL, unknown direction, invalid step count), the argument
-// handling of import (issue 005), and the argument handling of the
-// client (issue 40). None of these cases needs a running database or
-// starts a server: every one of them fails before either is touched.
+// handling of import (issue 005), the argument/flag handling of backup
+// and restore (issue 018 — including the gate that refuses a restore
+// without --confirm), and the argument handling of the client
+// (issue 40). None of these cases needs a running database or starts
+// a server: every one of them fails before either is touched.
 func TestRunSubcommandDispatch(t *testing.T) {
 	// A real sample file for the import cases that get past argument
 	// parsing; none of them reaches the database.
@@ -131,9 +133,66 @@ func TestRunSubcommandDispatch(t *testing.T) {
 			wantErr: "db: connect for migrations",
 		},
 		{
-			name:    "backup is a stub",
+			name:    "backup without DATABASE_URL",
 			args:    []string{"backup"},
-			wantErr: "keeper backup: not implemented yet",
+			wantErr: "DATABASE_URL is required",
+		},
+		{
+			name:    "backup unknown flag",
+			args:    []string{"backup", "--wat"},
+			wantErr: `unknown flag "--wat"`,
+		},
+		{
+			name:    "backup positional argument",
+			args:    []string{"backup", "extra"},
+			wantErr: "unexpected argument",
+		},
+		{
+			name:    "backup --out without value",
+			args:    []string{"backup", "--out"},
+			wantErr: "--out needs a directory",
+		},
+		{
+			name:    "backup --out twice",
+			args:    []string{"backup", "--out", dir, "--out", dir},
+			wantErr: "--out given more than once",
+		},
+		{
+			// The no-destructive-default gate (issue 018): a restore
+			// with --from but no --confirm refuses.
+			name:    "restore without --confirm",
+			args:    []string{"restore", "--from", dir},
+			wantErr: "--confirm is required",
+		},
+		{
+			name:    "restore with no arguments",
+			args:    []string{"restore"},
+			wantErr: "missing --from",
+		},
+		{
+			name:    "restore without --from",
+			args:    []string{"restore", "--confirm"},
+			wantErr: "missing --from",
+		},
+		{
+			name:    "restore --from without value",
+			args:    []string{"restore", "--from"},
+			wantErr: "--from needs a directory",
+		},
+		{
+			name:    "restore --from twice",
+			args:    []string{"restore", "--from", dir, "--from", dir, "--confirm"},
+			wantErr: "--from given more than once",
+		},
+		{
+			name:    "restore unexpected argument",
+			args:    []string{"restore", "--from", dir, "--confirm", "extra"},
+			wantErr: "unexpected argument",
+		},
+		{
+			name:    "restore unknown flag",
+			args:    []string{"restore", "--from", dir, "--confirm", "--wat"},
+			wantErr: `unknown flag "--wat"`,
 		},
 		{
 			name:    "client with invalid port",

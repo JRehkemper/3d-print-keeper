@@ -14,11 +14,11 @@ import templruntime "github.com/a-h/templ/runtime"
 // footer. Keeping the chrome in one place means later pages (007, 009,
 // 011, 016) slot in without touching the layout.
 //
-// The Search, Queue, and Tags nav links are visible stubs: until their
-// issues (011, 016, 009) land, they lead to the 404 page. The issue allows
-// either keeping or hiding them; we keep them — the nav shows the planned
-// shape of the app, and the 404 page explains itself. People (issue 010)
-// is a real page.
+// The Search, Queue, and Tags nav links were visible stubs while their
+// issues were open; Search (011) and Tags (009) are real pages now, and
+// Queue (016) still leads to the 404 page. The issue allows either keeping
+// or hiding stubs; we keep Queue visible — the nav shows the planned shape
+// of the app, and the 404 page explains itself.
 func Page(title string, content templ.Component) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context

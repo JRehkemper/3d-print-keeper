@@ -10,7 +10,12 @@ COPY internal/ ./internal/
 COPY migrations/ ./migrations/
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /keeper ./cmd/keeper
 
-FROM alpine:3.20
+# The backup tooling (issue 018) shells out to pg_dump/psql, so the
+# runtime carries the PostgreSQL 18 client — the same major as the
+# stack's postgres:18-alpine server (and the same minor it ships).
+# Alpine 3.20 has no PostgreSQL 18 client package; 3.25 does.
+FROM alpine:3.25
+RUN apk add --no-cache postgresql18-client
 RUN addgroup -S app && adduser -S -G app app
 COPY --from=build /keeper /usr/local/bin/keeper
 # The runtime user is non-root, but the compose stack mounts named volumes
