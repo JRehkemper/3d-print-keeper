@@ -445,3 +445,136 @@ func TestLists(t *testing.T) {
 		}
 	})
 }
+
+// TestListEntries covers the issue 016 display read: every request
+// arrives with its model and person names, the chosen file's filename
+// appears once ChooseFile recorded one, the statuses filter narrows the
+// listing, empty means open (requested + scheduled), and the order
+// follows requested_at — which the test moves into the past by hand for
+// the older row, since every service write stamps now().
+func TestListEntries(t *testing.T) {
+	ctx := t.Context()
+	f := newFixture(ctx, t)
+
+	t.Run("empty archive", func(t *testing.T) {
+		entries, err := f.svc.ListEntries(ctx)
+		if err != nil {
+			t.Fatalf("ListEntries: %v", err)
+		}
+		if len(entries) != 0 {
+			t.Errorf("empty archive listed %d entries, want 0", len(entries))
+		}
+	})
+
+	// Two requests: Benchy by Ada with notes, Wall Mount by Ada without.
+	r1, err := f.svc.Create(ctx, f.modelID, f.personID, "needs printing")
+	if err != nil {
+		t.Fatalf("Create r1: %v", err)
+	}
+	r2, err := f.svc.Create(ctx, f.otherModelID, f.personID, "")
+	if err != nil {
+		t.Fatalf("Create r2: %v", err)
+	}
+
+	// Move r1's requested_at into the past: the listing must order by
+	// requested_at, not by insertion.
+	if _, err := f.pool.Exec(ctx,
+		`UPDATE print_request SET requested_at = $1 WHERE id = $2`,
+		time.Now().Add(-time.Hour), r1.ID); err != nil {
+		t.Fatalf("backdate r1: %v", err)
+	}
+
+	// r2 chooses its model's gcode file.
+	if _, err := f.svc.ChooseFile(ctx, r2.ID, f.otherFileID); err != nil {
+		t.Fatalf("ChooseFile r2: %v", err)
+	}
+
+	t.Run("default view: open, oldest first, names joined", func(t *testing.T) {
+		entries, err := f.svc.ListEntries(ctx)
+		if err != nil {
+			t.Fatalf("ListEntries: %v", err)
+		}
+		if len(entries) != 2 {
+			t.Fatalf("ListEntries = %d entries, want 2", len(entries))
+		}
+		if entries[0].Request.ID != r1.ID || entries[1].Request.ID != r2.ID {
+			t.Errorf("entries = [%d %d], want [%d %d] (requested_at order)",
+				entries[0].Request.ID, entries[1].Request.ID, r1.ID, r2.ID)
+		}
+		if entries[0].ModelName != "Benchy" || entries[0].PersonName != "Ada" {
+			t.Errorf("r1 entry names = %q / %q, want Benchy / Ada", entries[0].ModelName, entries[0].PersonName)
+		}
+		if entries[0].Request.Notes == nil || *entries[0].Request.Notes != "needs printing" {
+			t.Errorf("r1 notes = %+v, want 'needs printing'", entries[0].Request.Notes)
+		}
+		if entries[0].ChosenFileName != nil {
+			t.Errorf("r1 chose no file, ChosenFileName = %+v", entries[0].ChosenFileName)
+		}
+		if entries[1].ModelName != "Wall Mount" || entries[1].PersonName != "Ada" {
+			t.Errorf("r2 entry names = %q / %q, want Wall Mount / Ada", entries[1].ModelName, entries[1].PersonName)
+		}
+		if entries[1].Request.Notes != nil {
+			t.Errorf("r2 has no notes, Notes = %+v", entries[1].Request.Notes)
+		}
+		if entries[1].ChosenFileName == nil || *entries[1].ChosenFileName != "wall.gcode" {
+			t.Errorf("r2 ChosenFileName = %+v, want wall.gcode", entries[1].ChosenFileName)
+		}
+	})
+
+	t.Run("single status filter", func(t *testing.T) {
+		if _, err := f.svc.Transition(ctx, r1.ID, queue.StatusScheduled); err != nil {
+			t.Fatalf("schedule r1: %v", err)
+		}
+		entries, err := f.svc.ListEntries(ctx, queue.StatusScheduled)
+		if err != nil {
+			t.Fatalf("ListEntries(scheduled): %v", err)
+		}
+		if len(entries) != 1 || entries[0].Request.ID != r1.ID {
+			t.Errorf("ListEntries(scheduled) = %+v, want exactly r1", entries)
+		}
+	})
+
+	t.Run("multiple statuses union, still requested_at ordered", func(t *testing.T) {
+		if _, err := f.svc.Transition(ctx, r2.ID, queue.StatusScheduled); err != nil {
+			t.Fatalf("schedule r2: %v", err)
+		}
+		entries, err := f.svc.ListEntries(ctx, queue.StatusScheduled, queue.StatusPrinted)
+		if err != nil {
+			t.Fatalf("ListEntries(scheduled, printed): %v", err)
+		}
+		if len(entries) != 2 || entries[0].Request.ID != r1.ID || entries[1].Request.ID != r2.ID {
+			t.Errorf("union listing = %+v, want [r1 r2]", entries)
+		}
+	})
+
+	t.Run("terminal states list under their own status", func(t *testing.T) {
+		if _, err := f.svc.Transition(ctx, r1.ID, queue.StatusPrinted); err != nil {
+			t.Fatalf("print r1: %v", err)
+		}
+		if _, err := f.svc.Transition(ctx, r2.ID, queue.StatusCancelled); err != nil {
+			t.Fatalf("cancel r2: %v", err)
+		}
+		printed, err := f.svc.ListEntries(ctx, queue.StatusPrinted)
+		if err != nil {
+			t.Fatalf("ListEntries(printed): %v", err)
+		}
+		if len(printed) != 1 || printed[0].Request.ID != r1.ID {
+			t.Errorf("ListEntries(printed) = %+v, want exactly r1", printed)
+		}
+		cancelled, err := f.svc.ListEntries(ctx, queue.StatusCancelled)
+		if err != nil {
+			t.Fatalf("ListEntries(cancelled): %v", err)
+		}
+		if len(cancelled) != 1 || cancelled[0].Request.ID != r2.ID {
+			t.Errorf("ListEntries(cancelled) = %+v, want exactly r2", cancelled)
+		}
+		// The default view now shows nothing: both requests are terminal.
+		open, err := f.svc.ListEntries(ctx)
+		if err != nil {
+			t.Fatalf("ListEntries after terminal transitions: %v", err)
+		}
+		if len(open) != 0 {
+			t.Errorf("open listing = %+v, want empty", open)
+		}
+	})
+}

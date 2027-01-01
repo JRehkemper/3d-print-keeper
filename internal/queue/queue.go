@@ -255,3 +255,82 @@ func (s *Service) list(ctx context.Context, where string) ([]Request, error) {
 	}
 	return requests, nil
 }
+
+// displayColumns qualifies requestColumns for the joined display reads
+// (issue 016): the bare column list would be ambiguous across the joined
+// model, person, and file tables. The order matches requestColumns —
+// scanDisplayRequest scans them in that order.
+const displayColumns = `pr.id, pr.model_id, pr.person_id, pr.status, pr.requested_at,
+	pr.scheduled_at, pr.printed_at, pr.cancelled_at, pr.notes, pr.chosen_file_id,
+	pr.created_at, pr.updated_at`
+
+// DisplayRequest is one print request joined for display (issue 016):
+// the request itself plus the names the queue page shows — the model and
+// the person it names, and the chosen G-code file's filename (nil while
+// the request chose none).
+type DisplayRequest struct {
+	Request
+	ModelName      string
+	PersonName     string
+	ChosenFileName *string
+}
+
+// scanDisplayRequest scans one joined display row: the print_request
+// columns first (requestColumns order), then the model name, the person
+// name, and the chosen file's filename — NULL while the request has no
+// chosen file.
+func scanDisplayRequest(row pgx.Row, d *DisplayRequest) error {
+	return row.Scan(&d.ID, &d.ModelID, &d.PersonID,
+		&d.Status, &d.RequestedAt,
+		&d.ScheduledAt, &d.PrintedAt, &d.CancelledAt,
+		&d.Notes, &d.ChosenFileID,
+		&d.CreatedAt, &d.UpdatedAt,
+		&d.ModelName, &d.PersonName, &d.ChosenFileName)
+}
+
+// ListEntries returns the print requests for display (issue 016): each
+// request joined with its model and person names and, when it has one,
+// the chosen file's filename. The listing is ordered by requested_at
+// (then id) — the queue's processing order, like every listing here.
+//
+// statuses narrows the listing to those statuses; empty means the open
+// requests (requested and scheduled), the queue page's default view.
+// The statuses reach PostgreSQL as a text[] parameter — never
+// interpolated. An empty listing is not an error.
+func (s *Service) ListEntries(ctx context.Context, statuses ...Status) ([]DisplayRequest, error) {
+	query := `SELECT ` + displayColumns + `, m.name, p.name, f.original_name
+		FROM print_request pr
+		JOIN model m ON m.id = pr.model_id
+		JOIN person p ON p.id = pr.person_id
+		LEFT JOIN file f ON f.id = pr.chosen_file_id`
+	// An empty listing defaults to the open requests (requested and
+	// scheduled), the queue page's default view.
+	if len(statuses) == 0 {
+		statuses = []Status{StatusRequested, StatusScheduled}
+	}
+	names := make([]string, len(statuses))
+	for i, st := range statuses {
+		names[i] = string(st)
+	}
+	query += ` WHERE pr.status = ANY($1)`
+	query += ` ORDER BY pr.requested_at ASC, pr.id ASC`
+
+	rows, err := s.pool.Query(ctx, query, names)
+	if err != nil {
+		return nil, fmt.Errorf("queue: list print request entries: %w", err)
+	}
+	defer rows.Close()
+
+	var entries []DisplayRequest
+	for rows.Next() {
+		var d DisplayRequest
+		if err := scanDisplayRequest(rows, &d); err != nil {
+			return nil, fmt.Errorf("queue: scan print request entry: %w", err)
+		}
+		entries = append(entries, d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("queue: iterate print request entries: %w", err)
+	}
+	return entries, nil
+}
