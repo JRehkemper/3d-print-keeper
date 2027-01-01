@@ -25,17 +25,27 @@ import (
 
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
 	"github.com/jrehkemper/3d-print-keeper/internal/gcode"
+	"github.com/jrehkemper/3d-print-keeper/internal/queue"
 	"github.com/jrehkemper/3d-print-keeper/internal/search"
 	"github.com/jrehkemper/3d-print-keeper/internal/web"
 )
 
 // profileHandler returns a handler wired against a fresh scratch database
-// and blob store, like archiveHandler in models_integration_test.go.
+// and blob store, like archiveHandler in models_integration_test.go. The
+// detail page's open-requests section (issue 016) needs the queue service,
+// so Deps carries it — the handler is strict about its dependencies rather
+// than nil-guarding.
 func profileHandler(t *testing.T) (http.Handler, *db.TestDB) {
 	t.Helper()
 	ctx := t.Context()
 	d := db.NewTestDB(ctx, t, "")
-	return web.Handler(web.Deps{Pool: d.Pool, Store: d.Store, Search: search.NewPostgres(d.Pool), Static: testStaticFS()}), d
+	return web.Handler(web.Deps{
+		Pool:   d.Pool,
+		Store:  d.Store,
+		Queue:  queue.New(d.Pool),
+		Search: search.NewPostgres(d.Pool),
+		Static: testStaticFS(),
+	}), d
 }
 
 // postFormHX performs an htmx form POST — the HX-Request header htmx

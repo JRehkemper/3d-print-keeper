@@ -579,6 +579,85 @@ func TestListEntries(t *testing.T) {
 	})
 }
 
+// TestListOpenForModel covers the model detail page's read (issue
+// 016): the open requests (requested + scheduled) of one model, oldest
+// first, with the joined names; the other model's requests and the
+// terminal ones stay out. A model without open requests yields an empty
+// list.
+func TestListOpenForModel(t *testing.T) {
+	ctx := t.Context()
+	f := newFixture(ctx, t)
+
+	// r1: Benchy, requested, backdated so the ordering is deterministic.
+	r1, err := f.svc.Create(ctx, f.modelID, f.personID, "needs printing")
+	if err != nil {
+		t.Fatalf("Create r1: %v", err)
+	}
+	if _, err := f.pool.Exec(ctx,
+		`UPDATE print_request SET requested_at = $1 WHERE id = $2`,
+		time.Now().Add(-time.Hour), r1.ID); err != nil {
+		t.Fatalf("backdate r1: %v", err)
+	}
+	// r2: Benchy, scheduled — also open.
+	r2, err := f.svc.Create(ctx, f.modelID, f.personID, "")
+	if err != nil {
+		t.Fatalf("Create r2: %v", err)
+	}
+	if _, err := f.svc.Transition(ctx, r2.ID, queue.StatusScheduled); err != nil {
+		t.Fatalf("schedule r2: %v", err)
+	}
+	// r3: Benchy, cancelled — terminal, out of the view.
+	r3, err := f.svc.Create(ctx, f.modelID, f.personID, "")
+	if err != nil {
+		t.Fatalf("Create r3: %v", err)
+	}
+	if _, err := f.svc.Transition(ctx, r3.ID, queue.StatusCancelled); err != nil {
+		t.Fatalf("cancel r3: %v", err)
+	}
+	// r4: the other model, requested — not this model's.
+	r4, err := f.svc.Create(ctx, f.otherModelID, f.personID, "")
+	if err != nil {
+		t.Fatalf("Create r4: %v", err)
+	}
+
+	entries, err := f.svc.ListOpenForModel(ctx, f.modelID)
+	if err != nil {
+		t.Fatalf("ListOpenForModel: %v", err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("ListOpenForModel = %d entries, want the 2 open Benchy requests", len(entries))
+	}
+	// requested_at order: backdated r1 before r2.
+	if entries[0].Request.ID != r1.ID || entries[1].Request.ID != r2.ID {
+		t.Errorf("entries = [%d %d], want [%d %d]",
+			entries[0].Request.ID, entries[1].Request.ID, r1.ID, r2.ID)
+	}
+	if entries[0].ModelName != "Benchy" || entries[0].PersonName != "Ada" {
+		t.Errorf("names = %q / %q, want Benchy / Ada", entries[0].ModelName, entries[0].PersonName)
+	}
+
+	// The other model's view carries exactly r4 — the model filter.
+	none, err := f.svc.ListOpenForModel(ctx, f.otherModelID)
+	if err != nil {
+		t.Fatalf("ListOpenForModel(other): %v", err)
+	}
+	if len(none) != 1 || none[0].Request.ID != r4.ID {
+		t.Errorf("other model = %+v, want exactly r4", none)
+	}
+
+	// A model without open requests: cancel r4, the view goes empty.
+	if _, err := f.svc.Transition(ctx, r4.ID, queue.StatusCancelled); err != nil {
+		t.Fatalf("cancel r4: %v", err)
+	}
+	none, err = f.svc.ListOpenForModel(ctx, f.otherModelID)
+	if err != nil {
+		t.Fatalf("ListOpenForModel(other, cancelled): %v", err)
+	}
+	if len(none) != 0 {
+		t.Errorf("cancelled model = %+v, want empty", none)
+	}
+}
+
 // TestGetDisplay covers the single-row display read (issue 016): the
 // queue page's HTMX path reads a request back after a transition to
 // render the swapped fragment. The entry carries the joined names and

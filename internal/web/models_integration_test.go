@@ -164,8 +164,8 @@ func TestModelsListPage(t *testing.T) {
 }
 
 // TestModelDetailPage covers the detail route end to end (issue 007):
-// the version timeline newest-first, file rows with download links, and
-// the 404 paths.
+// the version timeline newest-first, file rows with download links, the
+// model's open print requests (issue 016), and the 404 paths.
 func TestModelDetailPage(t *testing.T) {
 	ctx := t.Context()
 	h, d := archiveHandler(t)
@@ -207,6 +207,56 @@ func TestModelDetailPage(t *testing.T) {
 		}
 		if !strings.Contains(rec.Body.String(), "No versions yet") {
 			t.Errorf("empty timeline placeholder missing: %s", rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), "No open print requests.") {
+			t.Errorf("print-request placeholder missing: %s", rec.Body.String())
+		}
+	})
+
+	t.Run("open print requests show, terminal ones stay out", func(t *testing.T) {
+		svc := queue.New(d.Pool)
+		adaID, err := db.InsertPerson(ctx, d.Pool, "Ada", nil, nil)
+		if err != nil {
+			t.Fatalf("InsertPerson: %v", err)
+		}
+		if _, err := svc.Create(ctx, id, adaID, "print this one"); err != nil {
+			t.Fatalf("Create open: %v", err)
+		}
+		scheduled, err := svc.Create(ctx, id, adaID, "")
+		if err != nil {
+			t.Fatalf("Create scheduled: %v", err)
+		}
+		if _, err := svc.Transition(ctx, scheduled.ID, queue.StatusScheduled); err != nil {
+			t.Fatalf("schedule: %v", err)
+		}
+		done, err := svc.Create(ctx, id, adaID, "")
+		if err != nil {
+			t.Fatalf("Create terminal: %v", err)
+		}
+		if _, err := svc.Transition(ctx, done.ID, queue.StatusScheduled); err != nil {
+			t.Fatalf("schedule: %v", err)
+		}
+		if _, err := svc.Transition(ctx, done.ID, queue.StatusPrinted); err != nil {
+			t.Fatalf("print: %v", err)
+		}
+
+		rec := get(t, h, fmt.Sprintf("/models/%d", id))
+		body := rec.Body.String()
+		for _, want := range []string{
+			"Print requests",     // the section header
+			">Ada</a>",           // the requester, linked
+			"<td>requested</td>", // the open request's status
+			"<td>scheduled</td>", // the scheduled request's status
+			"print this one",     // the open request's notes
+			`href="/queue/"`,     // the pointer to the queue page
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("detail page lacks %q: %s", want, body)
+			}
+		}
+		// The printed request is terminal: out of the section.
+		if strings.Contains(body, "<td>printed</td>") {
+			t.Errorf("detail page shows a terminal request: %s", body)
 		}
 	})
 

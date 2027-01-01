@@ -93,10 +93,11 @@ func parseModelsQuery(r *http.Request) (page, size int, sort string) {
 // handleModelDetail serves GET /models/{id}: the model's version timeline,
 // newest first, with each version's files and their download links (issue
 // 007), the G-code files' extracted profiles (issue 013), the model's
-// tags and the add-tag form (issue 009), and any ?msg= carried by a
-// redirect — the upload forms (issue 008) and the tag forms land here
-// after a write. A non-numeric or missing id, or a model that does not
-// exist, gets the 404 page — never a 500 and never a panic.
+// tags and the add-tag form (issue 009), the model's open print
+// requests (issue 016), and any ?msg= carried by a redirect — the
+// upload forms (issue 008) and the tag forms land here after a write.
+// A non-numeric or missing id, or a model that does not exist, gets the
+// 404 page — never a 500 and never a panic.
 func handleModelDetail(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -173,7 +174,19 @@ func handleModelDetail(deps Deps) http.HandlerFunc {
 				return
 			}
 
-			renderPage(w, r, 0, m.Name, ModelDetail(m, timeline, tags, availableTags, r.URL.Query().Get("msg")))
+			// The detail page's print-request section (issue 016):
+			// the model's open requests — requested and scheduled —
+			// through the queue service's display read. A failing
+			// query is, like every other query failure here, the 500
+			// page.
+			requests, err := deps.Queue.ListOpenForModel(r.Context(), id)
+			if err != nil {
+				slog.Error("web: list open print requests", "model", id, "error", err)
+				renderPage(w, r, http.StatusInternalServerError, "Models", InternalError())
+				return
+			}
+
+			renderPage(w, r, 0, m.Name, ModelDetail(m, timeline, tags, availableTags, requests, r.URL.Query().Get("msg")))
 		}
 	}
 }

@@ -326,6 +326,31 @@ func (s *Service) ListEntries(ctx context.Context, statuses ...Status) ([]Displa
 	}
 	defer rows.Close()
 
+	return scanEntries(rows)
+}
+
+// ListOpenForModel returns the open requests (requested and scheduled)
+// of the model with the given id (issue 016): the model detail page
+// shows them beside the model's versions. The same display shape and
+// requested_at order as ListEntries; a model without open requests
+// yields an empty list, not an error.
+func (s *Service) ListOpenForModel(ctx context.Context, modelID int64) ([]DisplayRequest, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT `+displayColumns+`, m.name, p.name, f.original_name `+displayFrom+`
+		 WHERE pr.model_id = $1 AND pr.status = ANY($2)
+		 ORDER BY pr.requested_at ASC, pr.id ASC`,
+		modelID, []string{string(StatusRequested), string(StatusScheduled)})
+	if err != nil {
+		return nil, fmt.Errorf("queue: list open requests of model %d: %w", modelID, err)
+	}
+	defer rows.Close()
+
+	return scanEntries(rows)
+}
+
+// scanEntries collects the display rows of rows into a slice: the scan
+// and iteration failure handling both display reads share.
+func scanEntries(rows pgx.Rows) ([]DisplayRequest, error) {
 	var entries []DisplayRequest
 	for rows.Next() {
 		var d DisplayRequest

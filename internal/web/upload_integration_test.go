@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
 	"github.com/jrehkemper/3d-print-keeper/internal/ingest"
+	"github.com/jrehkemper/3d-print-keeper/internal/queue"
 	"github.com/jrehkemper/3d-print-keeper/internal/web"
 )
 
@@ -27,7 +28,9 @@ import (
 // blob store, and an ingest pipeline capped at maxBytes (issue 008). The
 // test owns their lifecycle (db.NewTestDB registers the cleanups). The
 // multipart request helpers (multipartUpload, uploadFile, post) live in
-// upload_routes_test.go, same package.
+// upload_routes_test.go, same package. Queue rides along: the model
+// detail page the upload forms redirect back to reads the model's open
+// print requests (issue 016).
 func uploadHandler(t *testing.T, maxBytes int64) (http.Handler, *db.TestDB) {
 	t.Helper()
 	ctx := t.Context()
@@ -36,6 +39,7 @@ func uploadHandler(t *testing.T, maxBytes int64) (http.Handler, *db.TestDB) {
 		Pool:   d.Pool,
 		Store:  d.Store,
 		Ingest: ingest.New(d.Pool, d.Store, maxBytes),
+		Queue:  queue.New(d.Pool),
 		Static: testStaticFS(),
 	}), d
 }
