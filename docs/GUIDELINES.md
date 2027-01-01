@@ -89,10 +89,15 @@ owner work by the owner's own identity:
 - Server-rendered `templ` templates compiled to `html/template`; `templ
   generate` runs as part of `make check`.
 - HTMX only for partial interactivity (form submits, status changes,
-  search-as-you-type). No JS frameworks, no build step.
-- `htmx.min.js` and CSS are vendored in `internal/web/static/`.
+  search-as-you-type). No JS frameworks — vendored libraries (htmx,
+  Three.js) are the exception, pinned and documented. No build step.
+- `htmx.min.js`, the viewer script, and CSS are vendored in
+  `internal/web/static/`; Three.js's ES modules are vendored in
+  `internal/web/static/vendor/three/`, pin and provenance recorded in
+  that directory's `VERSION` file (issue 69).
 - Pages must degrade gracefully without JS: plain form posts and full page
-  reloads are the fallback for every HTMX interaction.
+  reloads are the fallback for every HTMX interaction; the 3D viewer's
+  fallback is the server-rendered preview image (issue 68/69).
 
 ## HTTP surface & API versioning
 

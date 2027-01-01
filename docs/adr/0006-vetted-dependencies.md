@@ -24,6 +24,10 @@ update before it lands in `go.mod`):
 Static assets (not Go modules):
 
 - `htmx.min.js` + CSS vendored in `internal/web/static/`.
+- Three.js (ES modules, the STL loader, and orbit controls) vendored in
+  `internal/web/static/vendor/three/`, pinned at 0.188.0 with the
+  provenance recorded in that directory's `VERSION` file (issue 69, the
+  ADR 0001 amendment).
 
 Explicitly **not** pre-approved (require an ADR when introduced):
 
