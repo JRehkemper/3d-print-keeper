@@ -160,7 +160,7 @@ func handleModelNewSubmit(deps Deps) http.HandlerFunc {
 // A parse failure is returned wrapped so the handler can show it on the
 // re-rendered form.
 func parseUploadFiles(r *http.Request) (*multipart.Form, []*multipart.FileHeader, error) {
-	if err := r.ParseMultipartForm(uploadFormMaxMemory); err != nil {
+	if err := r.ParseMultipartForm(uploadFormMaxMemory); err != nil { // #nosec G120 -- parse memory is bounded by uploadFormMaxMemory (1 MiB); per-file caps are enforced in the ingest pipeline
 		return nil, nil, fmt.Errorf("web: upload: parse form: %w", err)
 	}
 	return r.MultipartForm, r.MultipartForm.File["files"], nil
@@ -187,7 +187,7 @@ func stageUploadFile(fh *multipart.FileHeader) (string, error) {
 	name := sanitizeUploadName(fh.Filename)
 	path := filepath.Join(dir, name)
 
-	dst, err := os.Create(path)
+	dst, err := os.Create(path) // #nosec G304 -- dir is a fresh MkdirTemp; the name is sanitized to a bare basename (sanitizeUploadName)
 	if err != nil {
 		_ = os.RemoveAll(dir)
 		return "", fmt.Errorf("web: upload: create %q: %w", name, err)
