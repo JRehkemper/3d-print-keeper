@@ -45,6 +45,10 @@ standard library's renderer, no external dependencies — shown per version
 on the model detail page and as a thumbnail on the search results;
 identical STLs share one preview blob, and a render that fails never
 blocks the import (issue 68).
+Models can also carry images — photos of the printed object or reference
+shots — uploaded through the same forms as any other file, stored with the
+seeded `image` format and served with the right content type, and grouped
+on the model detail page as linked thumbnails (issue 70).
 Models can carry a source reference
 — a Thingiverse or Printables link with an optional note — set on the
 new-model form or edited on the model detail page and shown as a badge;
