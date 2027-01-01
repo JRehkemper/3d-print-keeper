@@ -20,6 +20,7 @@ import (
 	"github.com/a-h/templ"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jrehkemper/3d-print-keeper/internal/ingest"
+	"github.com/jrehkemper/3d-print-keeper/internal/search"
 	"github.com/jrehkemper/3d-print-keeper/internal/storage"
 )
 
@@ -36,13 +37,14 @@ const healthzBody = `{"status":"ok"}`
 // the database pool behind the archive routes, the blob store serving
 // downloads, the ingest pipeline running the upload forms (issue 008),
 // and the static assets. The chrome routes (index, healthz, 404) touch
-// none of them, so chrome-only tests may leave Pool, Store, and Ingest
-// nil; the archive routes require Pool and Store, the upload routes
-// additionally Ingest.
+// none of them, so chrome-only tests may leave Pool, Store, Ingest,
+// and Search nil; the archive routes require Pool and Store, the
+// upload routes additionally Ingest, and the search route Search.
 type Deps struct {
 	Pool   *pgxpool.Pool    // PostgreSQL pool backing the archive routes
 	Store  *storage.Store   // content-addressed blob store (file downloads)
 	Ingest *ingest.Pipeline // upload pipeline, same as the CLI's (ADR 0002)
+	Search search.Search    // model search (issue 011; the ADR 0004 seam)
 	Static fs.FS            // filesystem served under /static/ (use StaticFS)
 }
 
@@ -68,6 +70,9 @@ type Deps struct {
 //     manage a model's tags (issue 009);
 //   - GET /api/v1/files/{id}/download streams a file's blob under its
 //     original filename (issue 007);
+//   - GET /search and GET /search/ search the archive by name,
+//     description, version notes, and tag names, ranked, with tag and
+//     format facets (issue 011; the ADR 0004 seam);
 //   - GET /people and GET /people/ list the people (name, email, notes,
 //     created) with a create form (issue 010);
 //   - GET /people/{id}/edit renders a person's edit form, POST to it to
@@ -100,6 +105,10 @@ func Handler(deps Deps) http.Handler {
 	mux.HandleFunc("GET /models/{id}/versions/new", handleVersionUploadForm(deps))
 	mux.HandleFunc("POST /models/{id}/versions/new", handleVersionUploadSubmit(deps))
 	mux.HandleFunc("GET /api/v1/files/{id}/download", handleFileDownload(deps))
+	// The search page (issue 011): {$} matches "/search" and "/search/"
+	// exactly, like the models and people routes; the nav link points at
+	// the trailing-slash form.
+	mux.HandleFunc("GET /search/{$}", handleSearch(deps))
 	// {$} matches "/people" and "/people/" exactly (the nav link points at
 	// the trailing-slash form); the /people/{id}/… routes are the more
 	// specific patterns and win for their shapes.
