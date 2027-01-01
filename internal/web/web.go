@@ -20,6 +20,7 @@ import (
 	"github.com/a-h/templ"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jrehkemper/3d-print-keeper/internal/ingest"
+	"github.com/jrehkemper/3d-print-keeper/internal/queue"
 	"github.com/jrehkemper/3d-print-keeper/internal/search"
 	"github.com/jrehkemper/3d-print-keeper/internal/storage"
 )
@@ -36,14 +37,17 @@ const healthzBody = `{"status":"ok"}`
 // Deps bundles the dependencies the HTTP handlers need (issue 007 onward):
 // the database pool behind the archive routes, the blob store serving
 // downloads, the ingest pipeline running the upload forms (issue 008),
-// and the static assets. The chrome routes (index, healthz, 404) touch
+// the print-request service behind the queue pages (issue 016), and
+// the static assets. The chrome routes (index, healthz, 404) touch
 // none of them, so chrome-only tests may leave Pool, Store, Ingest,
-// and Search nil; the archive routes require Pool and Store, the
-// upload routes additionally Ingest, and the search route Search.
+// Queue, and Search nil; the archive routes require Pool and Store, the
+// upload routes additionally Ingest, the queue routes Queue, and the
+// search route Search.
 type Deps struct {
 	Pool   *pgxpool.Pool    // PostgreSQL pool backing the archive routes
 	Store  *storage.Store   // content-addressed blob store (file downloads)
 	Ingest *ingest.Pipeline // upload pipeline, same as the CLI's (ADR 0002)
+	Queue  *queue.Service   // print-request lifecycle (issue 015's service, issue 016's pages)
 	Search search.Search    // model search (issue 011; the ADR 0004 seam)
 	Static fs.FS            // filesystem served under /static/ (use StaticFS)
 }
@@ -76,6 +80,9 @@ type Deps struct {
 //     manage a model's tags (issue 009);
 //   - GET /api/v1/files/{id}/download streams a file's blob under its
 //     original filename (issue 007);
+//   - GET /queue and GET /queue/ list the print requests — open by
+//     default, filterable by ?status= — with model, requester, status,
+//     timestamps, notes, and the chosen G-code file (issue 016);
 //   - GET /search and GET /search/ search the archive by name,
 //     description, version notes, and tag names, ranked, with tag and
 //     format facets (issue 011; the ADR 0004 seam);
@@ -84,8 +91,7 @@ type Deps struct {
 //   - GET /people/{id}/edit renders a person's edit form, POST to it to
 //     save (issue 010);
 //   - POST /people/new creates a person, POST /people/{id}/delete deletes
-//     one (refusing when a print request references it — the check lands
-//     for real with roadmap 015) (issue 010);
+//     one (refusing when a print request references it) (issue 010);
 //   - GET /static/… serves files from deps.Static, which must be rooted
 //     at the static assets (use StaticFS for the embedded assets).
 //
@@ -118,9 +124,15 @@ func Handler(deps Deps) http.Handler {
 	// the URL.
 	mux.HandleFunc("POST /models/{id}/files/{fileID}/profile", handleProfileSave(deps))
 	mux.HandleFunc("GET /api/v1/files/{id}/download", handleFileDownload(deps))
+	// The queue page (issue 016): {$} matches "/queue" and "/queue/"
+	// exactly, like the models, search, and people routes; the nav link
+	// points at the trailing-slash form. The write routes (create,
+	// transitions, choose-file) land as more specific patterns under
+	// this shape in the issue's follow-up commits.
+	mux.HandleFunc("GET /queue/{$}", handleQueueList(deps))
 	// The search page (issue 011): {$} matches "/search" and "/search/"
-	// exactly, like the models and people routes; the nav link points at
-	// the trailing-slash form.
+	// exactly, like the models, queue, and people routes; the nav link
+	// points at the trailing-slash form.
 	mux.HandleFunc("GET /search/{$}", handleSearch(deps))
 	// {$} matches "/people" and "/people/" exactly (the nav link points at
 	// the trailing-slash form); the /people/{id}/… routes are the more

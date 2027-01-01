@@ -6,10 +6,8 @@ package web
 // 011, 016) slot in without touching the layout.
 //
 // The Search, Queue, and Tags nav links were visible stubs while their
-// issues were open; Search (011) and Tags (009) are real pages now, and
-// Queue (016) still leads to the 404 page. The issue allows either keeping
-// or hiding stubs; we keep Queue visible — the nav shows the planned shape
-// of the app, and the 404 page explains itself.
+// issues were open; Search (011), Queue (016), and Tags (009) are real
+// pages now.
 templ Page(title string, content templ.Component) {
 	<!DOCTYPE html>
 	<html lang="en">

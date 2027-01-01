@@ -25,6 +25,7 @@ import (
 	"github.com/jrehkemper/3d-print-keeper/internal/config"
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
 	"github.com/jrehkemper/3d-print-keeper/internal/ingest"
+	"github.com/jrehkemper/3d-print-keeper/internal/queue"
 	"github.com/jrehkemper/3d-print-keeper/internal/search"
 	"github.com/jrehkemper/3d-print-keeper/internal/storage"
 	"github.com/jrehkemper/3d-print-keeper/internal/web"
@@ -192,7 +193,7 @@ func serve(ctx context.Context) error {
 
 	srv := &http.Server{
 		Addr:    cfg.ListenAddr,
-		Handler: web.Handler(web.Deps{Pool: pool, Store: store, Ingest: pipeline, Search: search.NewPostgres(pool), Static: web.StaticFS()}),
+		Handler: web.Handler(web.Deps{Pool: pool, Store: store, Ingest: pipeline, Queue: queue.New(pool), Search: search.NewPostgres(pool), Static: web.StaticFS()}),
 		// ReadHeaderTimeout guards against slow-header clients; everything
 		// else stays on net/http defaults.
 		ReadHeaderTimeout: 10 * time.Second,
