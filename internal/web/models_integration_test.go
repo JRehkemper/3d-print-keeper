@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
+	"github.com/jrehkemper/3d-print-keeper/internal/search"
 	"github.com/jrehkemper/3d-print-keeper/internal/web"
 )
 
@@ -27,7 +28,7 @@ func archiveHandler(t *testing.T) (http.Handler, *db.TestDB) {
 	t.Helper()
 	ctx := t.Context()
 	d := db.NewTestDB(ctx, t, "")
-	return web.Handler(web.Deps{Pool: d.Pool, Store: d.Store, Static: testStaticFS()}), d
+	return web.Handler(web.Deps{Pool: d.Pool, Store: d.Store, Search: search.NewPostgres(d.Pool), Static: testStaticFS()}), d
 }
 
 // seedModel adds model name; every version number in versions gets a
