@@ -294,3 +294,105 @@ func TestListFilesAndDownloadRow(t *testing.T) {
 		t.Errorf("empty version has %d files, want 0", len(none))
 	}
 }
+
+// TestVersionPreviewReads covers the preview plumbing (issue 68).
+// Two models pin both rules of the thumbnail source: on "bracket" the
+// head version has a preview, so the newest version wins; on "gcode"
+// the head has none (a G-code re-upload), so the newest version *with*
+// a preview wins and the thumbnail does not go blank. Also covered:
+// ListVersions carries each version's hash (nil where absent),
+// GetVersionPreview distinguishes "no preview" (nil, nil) from "no
+// such version" (pgx.ErrNoRows), SetVersionPreview rejects an unknown
+// id, and an empty id slice yields an empty map.
+func TestVersionPreviewReads(t *testing.T) {
+	ctx := t.Context()
+	d := NewTestDB(ctx, t, "")
+
+	// "bracket": both versions have previews; the head wins.
+	bracket := d.SeedModel(ctx, t, "bracket")
+	b1 := d.SeedVersion(ctx, t, bracket, 1, "first")
+	b2 := d.SeedVersion(ctx, t, bracket, 2, "")
+	shaB1 := d.SeedPreview(ctx, t, b1, "bracket preview one")
+	shaB2 := d.SeedPreview(ctx, t, b2, "bracket preview two")
+
+	// "gcode": v1 has a preview, the head (v2) has none.
+	gcode := d.SeedModel(ctx, t, "gcode")
+	g1 := d.SeedVersion(ctx, t, gcode, 1, "")
+	shaG1 := d.SeedPreview(ctx, t, g1, "gcode preview")
+	g2 := d.SeedVersion(ctx, t, gcode, 2, "") // head: no preview
+
+	// ListVersions carries the hashes, newest first, nil where absent.
+	versions, err := ListVersions(ctx, d.Pool, bracket)
+	if err != nil {
+		t.Fatalf("ListVersions: %v", err)
+	}
+	if len(versions) != 2 {
+		t.Fatalf("len(versions) = %d, want 2", len(versions))
+	}
+	if versions[0].VersionNo != 2 || versions[0].PreviewSHA256 == nil || *versions[0].PreviewSHA256 != shaB2 {
+		t.Errorf("head version = %+v, want version 2 with preview %s", versions[0], shaB2)
+	}
+	if versions[1].PreviewSHA256 == nil || *versions[1].PreviewSHA256 != shaB1 {
+		t.Errorf("older version preview = %v, want %s", versions[1].PreviewSHA256, shaB1)
+	}
+	gcodeVersions, err := ListVersions(ctx, d.Pool, gcode)
+	if err != nil {
+		t.Fatalf("ListVersions(gcode): %v", err)
+	}
+	if gcodeVersions[0].PreviewSHA256 != nil {
+		t.Errorf("preview-less head: preview = %v, want nil", gcodeVersions[0].PreviewSHA256)
+	}
+	if gcodeVersions[1].PreviewSHA256 == nil || *gcodeVersions[1].PreviewSHA256 != shaG1 {
+		t.Errorf("older gcode version preview = %v, want %s", gcodeVersions[1].PreviewSHA256, shaG1)
+	}
+
+	// GetVersionPreview: present, absent, missing.
+	got, err := GetVersionPreview(ctx, d.Pool, b1)
+	if err != nil || got == nil || *got != shaB1 {
+		t.Errorf("GetVersionPreview(b1) = (%v, %v), want (%s, nil)", got, err, shaB1)
+	}
+	// A version without a preview is (nil, nil), not an error.
+	got, err = GetVersionPreview(ctx, d.Pool, g2) // the head of "gcode"
+	if err != nil {
+		t.Errorf("GetVersionPreview(no preview): %v, want nil error", err)
+	}
+	if got != nil {
+		t.Errorf("GetVersionPreview(no preview) = %v, want nil", got)
+	}
+	_, err = GetVersionPreview(ctx, d.Pool, 999999)
+	if !errors.Is(err, pgx.ErrNoRows) {
+		t.Errorf("GetVersionPreview(999999) error = %v, want pgx.ErrNoRows", err)
+	}
+
+	// SetVersionPreview rejects an id that matches no row.
+	tx, err := d.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("Begin: %v", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }() // nothing to commit on the error path
+	if err := SetVersionPreview(ctx, tx, 999999, shaB1); err == nil {
+		t.Error("SetVersionPreview(999999): want error, got none")
+	}
+
+	// ListLatestVersionPreviews: newest-with-a-preview per model, as
+	// version ids (the endpoint is keyed by version id).
+	previews, err := ListLatestVersionPreviews(ctx, d.Pool, []int64{bracket, gcode, 999999})
+	if err != nil {
+		t.Fatalf("ListLatestVersionPreviews: %v", err)
+	}
+	if len(previews) != 2 {
+		t.Errorf("len(previews) = %d, want 2 (model 999999 has no versions)", len(previews))
+	}
+	if previews[bracket] != b2 {
+		t.Errorf("bracket preview version = %d, want the head's %d", previews[bracket], b2)
+	}
+	if previews[gcode] != g1 {
+		t.Errorf("gcode preview version = %d, want the older version's %d (preview-less head must not blank it)", previews[gcode], g1)
+	}
+
+	// Empty input: empty map, no query.
+	empty, err := ListLatestVersionPreviews(ctx, d.Pool, nil)
+	if err != nil || len(empty) != 0 {
+		t.Errorf("ListLatestVersionPreviews(nil) = (%v, %v), want (empty map, nil)", empty, err)
+	}
+}

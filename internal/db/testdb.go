@@ -149,6 +149,31 @@ func (d *TestDB) SeedVersion(ctx context.Context, t *testing.T, modelID int64, v
 	return id
 }
 
+// SeedPreview stores content in the blob store, inserts the blob row,
+// and sets it as versionID's preview (issue 68); it returns the blob's
+// sha256. Content seeds once — blobs are content-addressed (ADR 0002),
+// so the metadata insert is ON CONFLICT DO NOTHING. Empty content is
+// rejected by the blob size CHECK — seed non-empty content.
+func (d *TestDB) SeedPreview(ctx context.Context, t *testing.T, versionID int64, content string) string {
+	t.Helper()
+
+	sha, size, err := d.Store.Put(ctx, strings.NewReader(content))
+	if err != nil {
+		t.Fatalf("testdb: store preview blob: %v", err)
+	}
+	if _, err := d.Pool.Exec(ctx,
+		`INSERT INTO blob (sha256, size) VALUES ($1, $2) ON CONFLICT (sha256) DO NOTHING`,
+		sha, size); err != nil {
+		t.Fatalf("testdb: insert preview blob %s: %v", sha, err)
+	}
+	if _, err := d.Pool.Exec(ctx,
+		`UPDATE model_version SET preview_sha256 = $1 WHERE id = $2`,
+		sha, versionID); err != nil {
+		t.Fatalf("testdb: set version %d preview: %v", versionID, err)
+	}
+	return sha
+}
+
 // SeedFile stores content in the blob store, inserts the blob and file
 // rows for versionID, and returns the file's id and the blob's sha256.
 // Identical content seeds once: blobs are content-addressed (ADR 0002),
