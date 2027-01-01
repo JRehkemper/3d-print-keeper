@@ -79,51 +79,90 @@ templ QueueList(entries []queue.DisplayRequest, status, msg string) {
 			</thead>
 			<tbody>
 				for _, e := range entries {
-					<tr>
-						<td><a href={ modelURL(e.ModelID) }>{ e.ModelName }</a></td>
-						<td><a href={ personEditURL(e.PersonID) }>{ e.PersonName }</a></td>
-						<td>{ e.Status }</td>
-						<td>{ e.RequestedAt.Format("2006-01-02") }</td>
-						<td>
-							if e.ScheduledAt != nil {
-								{ e.ScheduledAt.Format("2006-01-02") }
-							} else {
-								—
-							}
-						</td>
-						<td>
-							if e.PrintedAt != nil {
-								{ e.PrintedAt.Format("2006-01-02") }
-							} else {
-								—
-							}
-						</td>
-						<td>
-							if e.CancelledAt != nil {
-								{ e.CancelledAt.Format("2006-01-02") }
-							} else {
-								—
-							}
-						</td>
-						<td>
-							if e.Notes != nil {
-								{ *e.Notes }
-							} else {
-								—
-							}
-						</td>
-						<td>
-							if e.ChosenFileName != nil {
-								<a href={ fileDownloadURL(*e.ChosenFileID) }>{ *e.ChosenFileName }</a>
-							} else {
-								—
-							}
-						</td>
-					</tr>
+					@QueueRow(e)
 				}
 			</tbody>
 		</table>
 	}
+}
+
+// QueueRow is one print request's row (issue 016): the joined display
+// cells plus the status buttons valid from the current status — Schedule
+// and Cancel while requested, Mark printed and Cancel while scheduled;
+// terminal rows carry none. The row's id is the HTMX swap target of the
+// buttons (queueRowTarget).
+//
+// Which buttons the template renders is presentation only: the queue
+// service's state machine (issue 015) is the single source of truth, and
+// a crafted post naming an impossible target is rejected there exactly
+// like a button would be.
+templ QueueRow(e queue.DisplayRequest) {
+	<tr id={ queueRowID(e.ID) }>
+		<td><a href={ modelURL(e.ModelID) }>{ e.ModelName }</a></td>
+		<td><a href={ personEditURL(e.PersonID) }>{ e.PersonName }</a></td>
+		<td>{ e.Status }</td>
+		<td>{ e.RequestedAt.Format("2006-01-02") }</td>
+		<td>
+			if e.ScheduledAt != nil {
+				{ e.ScheduledAt.Format("2006-01-02") }
+			} else {
+				—
+			}
+		</td>
+		<td>
+			if e.PrintedAt != nil {
+				{ e.PrintedAt.Format("2006-01-02") }
+			} else {
+				—
+			}
+		</td>
+		<td>
+			if e.CancelledAt != nil {
+				{ e.CancelledAt.Format("2006-01-02") }
+			} else {
+				—
+			}
+		</td>
+		<td>
+			if e.Notes != nil {
+				{ *e.Notes }
+			} else {
+				—
+			}
+		</td>
+		<td>
+			if e.ChosenFileName != nil {
+				<a href={ fileDownloadURL(*e.ChosenFileID) }>{ *e.ChosenFileName }</a>
+			} else {
+				—
+			}
+		</td>
+		<td>
+			if e.Status == queue.StatusRequested {
+				@QueueStatusButton(e, queue.StatusScheduled, "Schedule")
+				@QueueStatusButton(e, queue.StatusCancelled, "Cancel")
+			} else if e.Status == queue.StatusScheduled {
+				@QueueStatusButton(e, queue.StatusPrinted, "Mark printed")
+				@QueueStatusButton(e, queue.StatusCancelled, "Cancel")
+			}
+		</td>
+	</tr>
+}
+
+// QueueStatusButton is one row's status action (issue 016): a plain
+// form post to the request's status route with the target status in the
+// status field — the no-JS fallback — plus the HTMX attributes that
+// swap the re-read row (or, on a rejected transition, the message
+// paragraph) in place of the row: the profile edit form's contract
+// (issue 014).
+templ QueueStatusButton(e queue.DisplayRequest, to queue.Status, label string) {
+	<form method="post" action={ queueStatusURL(e.ID) }
+		hx-post={ queueStatusURL(e.ID) }
+		hx-target={ queueRowTarget(e.ID) }
+		hx-swap="outerHTML">
+		<input type="hidden" name="status" value={ string(to) } />
+		<button type="submit">{ label }</button>
+	</form>
 }
 
 // QueueNewForm is the create-a-request form (GET /queue/new, issue 016):

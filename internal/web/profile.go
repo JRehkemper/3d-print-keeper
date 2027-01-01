@@ -230,7 +230,8 @@ func gcodeProfileLineTarget(fileID int64) string {
 
 // isHTMXRequest reports whether the request comes from an HTMX-processed
 // element (the HX-Request header htmx sets on every request). The
-// profile form's partial-response path hangs on it (issue 014).
+// profile form's partial-response path (issue 014) and the queue
+// transition buttons' (issue 016) both hang on it.
 func isHTMXRequest(r *http.Request) bool {
 	return r.Header.Get("HX-Request") == "true"
 }

@@ -578,3 +578,47 @@ func TestListEntries(t *testing.T) {
 		}
 	})
 }
+
+// TestGetDisplay covers the single-row display read (issue 016): the
+// queue page's HTMX path reads a request back after a transition to
+// render the swapped fragment. The entry carries the joined names and
+// the chosen file's filename; a missing id yields errs.ErrRequestNotFound
+// — the same sentinel the lifecycle writes use.
+func TestGetDisplay(t *testing.T) {
+	ctx := t.Context()
+	f := newFixture(ctx, t)
+
+	req, err := f.svc.Create(ctx, f.modelID, f.personID, "needs printing")
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if _, err := f.svc.ChooseFile(ctx, req.ID, f.fileID); err != nil {
+		t.Fatalf("ChooseFile: %v", err)
+	}
+
+	t.Run("existing request", func(t *testing.T) {
+		d, err := f.svc.GetDisplay(ctx, req.ID)
+		if err != nil {
+			t.Fatalf("GetDisplay: %v", err)
+		}
+		if d.ID != req.ID || d.ModelID != f.modelID || d.PersonID != f.personID {
+			t.Errorf("GetDisplay = %+v, want the request's ids", d)
+		}
+		if d.ModelName != "Benchy" || d.PersonName != "Ada" {
+			t.Errorf("names = %q / %q, want Benchy / Ada", d.ModelName, d.PersonName)
+		}
+		if d.ChosenFileName == nil || *d.ChosenFileName != "benchy.gcode" {
+			t.Errorf("ChosenFileName = %+v, want benchy.gcode", d.ChosenFileName)
+		}
+		if d.Request.Notes == nil || *d.Request.Notes != "needs printing" {
+			t.Errorf("Notes = %+v, want 'needs printing'", d.Request.Notes)
+		}
+	})
+
+	t.Run("missing request", func(t *testing.T) {
+		_, err := f.svc.GetDisplay(ctx, 999999)
+		if !errors.Is(err, errs.ErrRequestNotFound) {
+			t.Errorf("GetDisplay(missing) error = %v, want errs.ErrRequestNotFound", err)
+		}
+	})
+}

@@ -13,6 +13,7 @@
 package web_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -406,4 +407,276 @@ func TestQueueNewSubmit(t *testing.T) {
 			t.Errorf("msg = %q, want the stale-id refusal", msg)
 		}
 	})
+}
+
+// TestQueueStatusButtons covers the row buttons the queue page renders
+// (issue 016): a requested row offers Schedule and Cancel, a scheduled
+// row offers Mark printed and Cancel, and a terminal row offers none.
+// Every button is a plain form post (the no-JS fallback) carrying the
+// HTMX attributes that swap the re-read row in place.
+func TestQueueStatusButtons(t *testing.T) {
+	ctx := t.Context()
+	h, d := archiveHandler(t)
+	svc := queue.New(d.Pool)
+
+	benchyID := seedModel(ctx, t, d, "Benchy", 1)
+	adaID, err := db.InsertPerson(ctx, d.Pool, "Ada", nil, nil)
+	if err != nil {
+		t.Fatalf("InsertPerson: %v", err)
+	}
+
+	requested, err := svc.Create(ctx, benchyID, adaID, "")
+	if err != nil {
+		t.Fatalf("Create requested: %v", err)
+	}
+	scheduled, err := svc.Create(ctx, benchyID, adaID, "")
+	if err != nil {
+		t.Fatalf("Create scheduled: %v", err)
+	}
+	if _, err := svc.Transition(ctx, scheduled.ID, queue.StatusScheduled); err != nil {
+		t.Fatalf("schedule: %v", err)
+	}
+	printed, err := svc.Create(ctx, benchyID, adaID, "")
+	if err != nil {
+		t.Fatalf("Create printed: %v", err)
+	}
+	if _, err := svc.Transition(ctx, printed.ID, queue.StatusScheduled); err != nil {
+		t.Fatalf("schedule: %v", err)
+	}
+	if _, err := svc.Transition(ctx, printed.ID, queue.StatusPrinted); err != nil {
+		t.Fatalf("print: %v", err)
+	}
+
+	rec := get(t, h, "/queue/?status=all")
+	body := rec.Body.String()
+
+	// The requested row offers Schedule and Cancel.
+	requestedRow := rowHTML(t, body, requested.ID)
+	for _, want := range []string{"Schedule", "Cancel"} {
+		if !strings.Contains(requestedRow, want) {
+			t.Errorf("requested row lacks %q: %s", want, requestedRow)
+		}
+	}
+	if strings.Contains(requestedRow, "Mark printed") {
+		t.Errorf("requested row offers Mark printed: %s", requestedRow)
+	}
+
+	// The scheduled row offers Mark printed and Cancel.
+	scheduledRow := rowHTML(t, body, scheduled.ID)
+	for _, want := range []string{"Mark printed", "Cancel"} {
+		if !strings.Contains(scheduledRow, want) {
+			t.Errorf("scheduled row lacks %q: %s", want, scheduledRow)
+		}
+	}
+	if strings.Contains(scheduledRow, "Schedule") {
+		t.Errorf("scheduled row offers Schedule: %s", scheduledRow)
+	}
+
+	// The terminal (printed) row offers nothing.
+	printedRow := rowHTML(t, body, printed.ID)
+	if strings.Contains(printedRow, "<button") {
+		t.Errorf("printed row offers a button: %s", printedRow)
+	}
+
+	// Every button is a plain form post with the HTMX swap attributes.
+	for _, want := range []string{
+		`method="post"`,
+		`hx-post=`,
+		`hx-target=`,
+		`hx-swap="outerHTML"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("buttons lack %q: %s", want, body)
+		}
+	}
+}
+
+// rowHTML extracts the <tr> of the row with the given request id from a
+// rendered queue page, failing the test when the row is absent.
+func rowHTML(t *testing.T, body string, id int64) string {
+	t.Helper()
+	target := fmt.Sprintf(`id="request-%d"`, id)
+	start := strings.Index(body, target)
+	if start < 0 {
+		t.Fatalf("row %d absent from the page", id)
+	}
+	end := strings.Index(body[start:], "</tr>")
+	if end < 0 {
+		t.Fatalf("row %d has no closing </tr>", id)
+	}
+	return body[start : start+end+len("</tr>")]
+}
+
+// TestQueueStatusTransition covers the status button's POST end to end
+// (issue 016) on both of its paths. A plain form post redirects back to
+// the queue list with the outcome in ?msg= (the no-JS fallback); an htmx
+// request (HX-Request) gets the swapped fragment — on success the re-read
+// row, on a rejected transition the message paragraph. The state machine
+// (issue 015) is the only gate: a skipped transition, a back-step out of
+// a terminal state, and an unknown target are all refused with the row
+// left untouched.
+func TestQueueStatusTransition(t *testing.T) {
+	ctx := t.Context()
+	h, d := archiveHandler(t)
+	svc := queue.New(d.Pool)
+
+	benchyID := seedModel(ctx, t, d, "Benchy", 1)
+	adaID, err := db.InsertPerson(ctx, d.Pool, "Ada", nil, nil)
+	if err != nil {
+		t.Fatalf("InsertPerson: %v", err)
+	}
+
+	t.Run("a valid transition moves the request (plain)", func(t *testing.T) {
+		req, err := svc.Create(ctx, benchyID, adaID, "")
+		if err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+		rec := postForm(t, h, fmt.Sprintf("/queue/%d/status", req.ID), url.Values{
+			"status": {"scheduled"},
+		})
+		if msg := queueRedirectMsg(t, rec); msg != "Request scheduled." {
+			t.Errorf("msg = %q, want %q", msg, "Request scheduled.")
+		}
+		// The row now reads scheduled — the state the service wrote.
+		got := findRequestByID(ctx, t, svc, req.ID)
+		if got.Status != queue.StatusScheduled {
+			t.Errorf("status = %q, want scheduled", got.Status)
+		}
+		if got.ScheduledAt == nil {
+			t.Error("ScheduledAt is nil after scheduling")
+		}
+	})
+
+	t.Run("a valid transition swaps the re-read row (htmx)", func(t *testing.T) {
+		req, err := svc.Create(ctx, benchyID, adaID, "")
+		if err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+		rec := postFormHX(t, h, fmt.Sprintf("/queue/%d/status", req.ID), url.Values{
+			"status": {"scheduled"},
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+		body := rec.Body.String()
+		// The fragment is the row alone — no layout chrome.
+		if !strings.Contains(body, fmt.Sprintf(`id="request-%d"`, req.ID)) {
+			t.Errorf("fragment lacks the row id: %s", body)
+		}
+		if strings.Contains(body, "<!DOCTYPE") || strings.Contains(body, "<nav") {
+			t.Errorf("fragment carries page chrome: %s", body)
+		}
+		if !strings.Contains(body, "<td>scheduled</td>") {
+			t.Errorf("fragment lacks the new status: %s", body)
+		}
+	})
+
+	t.Run("an impossible transition is refused, row untouched (plain)", func(t *testing.T) {
+		req, err := svc.Create(ctx, benchyID, adaID, "")
+		if err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+		// requested → printed skips scheduled; the state machine refuses.
+		rec := postForm(t, h, fmt.Sprintf("/queue/%d/status", req.ID), url.Values{
+			"status": {"printed"},
+		})
+		if msg := queueRedirectMsg(t, rec); msg != "That transition is not allowed." {
+			t.Errorf("msg = %q, want the refusal", msg)
+		}
+		if got := findRequestByID(ctx, t, svc, req.ID); got.Status != queue.StatusRequested {
+			t.Errorf("status = %q, want the untouched requested", got.Status)
+		}
+	})
+
+	t.Run("an impossible transition swaps the message (htmx)", func(t *testing.T) {
+		req, err := svc.Create(ctx, benchyID, adaID, "")
+		if err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+		rec := postFormHX(t, h, fmt.Sprintf("/queue/%d/status", req.ID), url.Values{
+			"status": {"printed"},
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+		body := rec.Body.String()
+		if !strings.Contains(body, `<p class="message">That transition is not allowed.</p>`) {
+			t.Errorf("fragment lacks the message: %s", body)
+		}
+		// The row is not swapped: no row id in a message-only fragment.
+		if strings.Contains(body, fmt.Sprintf(`id="request-%d"`, req.ID)) {
+			t.Errorf("rejection fragment carries the row: %s", body)
+		}
+	})
+
+	t.Run("a terminal row offers no way out", func(t *testing.T) {
+		req, err := svc.Create(ctx, benchyID, adaID, "")
+		if err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+		if _, err := svc.Transition(ctx, req.ID, queue.StatusScheduled); err != nil {
+			t.Fatalf("schedule: %v", err)
+		}
+		if _, err := svc.Transition(ctx, req.ID, queue.StatusPrinted); err != nil {
+			t.Fatalf("print: %v", err)
+		}
+		// Even the "valid-looking" back-step is refused by the machine.
+		rec := postForm(t, h, fmt.Sprintf("/queue/%d/status", req.ID), url.Values{
+			"status": {"scheduled"},
+		})
+		if msg := queueRedirectMsg(t, rec); msg != "That transition is not allowed." {
+			t.Errorf("msg = %q, want the refusal", msg)
+		}
+		if got := findRequestByID(ctx, t, svc, req.ID); got.Status != queue.StatusPrinted {
+			t.Errorf("status = %q, want the untouched printed", got.Status)
+		}
+	})
+
+	t.Run("an unknown target is refused", func(t *testing.T) {
+		req, err := svc.Create(ctx, benchyID, adaID, "")
+		if err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+		rec := postForm(t, h, fmt.Sprintf("/queue/%d/status", req.ID), url.Values{
+			"status": {"teleported"},
+		})
+		if msg := queueRedirectMsg(t, rec); msg != "That transition is not allowed." {
+			t.Errorf("msg = %q, want the refusal", msg)
+		}
+	})
+
+	t.Run("a missing request gets the 404 page", func(t *testing.T) {
+		rec := postForm(t, h, "/queue/999999/status", url.Values{"status": {"scheduled"}})
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404", rec.Code)
+		}
+		if !strings.Contains(rec.Body.String(), "Page not found") {
+			t.Errorf("404 page missing: %s", rec.Body.String())
+		}
+	})
+
+	t.Run("a non-numeric id gets the 404 page", func(t *testing.T) {
+		rec := postForm(t, h, "/queue/abc/status", url.Values{"status": {"scheduled"}})
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404", rec.Code)
+		}
+	})
+}
+
+// findRequestByID re-reads a request by id from the queue's own listing,
+// failing the test when it is absent — the "state unchanged" re-read of
+// the refusal paths.
+func findRequestByID(ctx context.Context, t *testing.T, svc *queue.Service, id int64) queue.Request {
+	t.Helper()
+	all, err := svc.ListAll(ctx)
+	if err != nil {
+		t.Fatalf("ListAll: %v", err)
+	}
+	for _, r := range all {
+		if r.ID == id {
+			return r
+		}
+	}
+	t.Fatalf("request %d absent from ListAll", id)
+	return queue.Request{}
 }

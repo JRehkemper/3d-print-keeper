@@ -264,6 +264,15 @@ const displayColumns = `pr.id, pr.model_id, pr.person_id, pr.status, pr.requeste
 	pr.scheduled_at, pr.printed_at, pr.cancelled_at, pr.notes, pr.chosen_file_id,
 	pr.created_at, pr.updated_at`
 
+// displayFrom is the FROM/JOIN clause of every display read (issue
+// 016): the request joined with its model and person, and — through a
+// LEFT JOIN — the chosen G-code file (NULL while the request chose
+// none).
+const displayFrom = `FROM print_request pr
+	JOIN model m ON m.id = pr.model_id
+	JOIN person p ON p.id = pr.person_id
+	LEFT JOIN file f ON f.id = pr.chosen_file_id`
+
 // DisplayRequest is one print request joined for display (issue 016):
 // the request itself plus the names the queue page shows — the model and
 // the person it names, and the chosen G-code file's filename (nil while
@@ -298,11 +307,7 @@ func scanDisplayRequest(row pgx.Row, d *DisplayRequest) error {
 // The statuses reach PostgreSQL as a text[] parameter — never
 // interpolated. An empty listing is not an error.
 func (s *Service) ListEntries(ctx context.Context, statuses ...Status) ([]DisplayRequest, error) {
-	query := `SELECT ` + displayColumns + `, m.name, p.name, f.original_name
-		FROM print_request pr
-		JOIN model m ON m.id = pr.model_id
-		JOIN person p ON p.id = pr.person_id
-		LEFT JOIN file f ON f.id = pr.chosen_file_id`
+	query := `SELECT ` + displayColumns + `, m.name, p.name, f.original_name ` + displayFrom
 	// An empty listing defaults to the open requests (requested and
 	// scheduled), the queue page's default view.
 	if len(statuses) == 0 {
@@ -333,4 +338,25 @@ func (s *Service) ListEntries(ctx context.Context, statuses ...Status) ([]Displa
 		return nil, fmt.Errorf("queue: iterate print request entries: %w", err)
 	}
 	return entries, nil
+}
+
+// GetDisplay returns the display entry of the request with the given
+// id (issue 016): the request joined with its model and person names
+// and the chosen file's filename — the same shape ListEntries returns,
+// for a single row. A missing id yields a wrapped errs.ErrRequestNotFound,
+// like the lifecycle writes. The queue page's HTMX path reads the row
+// back after a transition to render the swapped fragment: what the
+// database says, not what was asked for.
+func (s *Service) GetDisplay(ctx context.Context, id int64) (DisplayRequest, error) {
+	var d DisplayRequest
+	err := scanDisplayRequest(s.pool.QueryRow(ctx,
+		`SELECT `+displayColumns+`, m.name, p.name, f.original_name `+displayFrom+`
+		 WHERE pr.id = $1`, id), &d)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return DisplayRequest{}, fmt.Errorf("queue: get display entry %d: %w", id, errs.ErrRequestNotFound)
+	}
+	if err != nil {
+		return DisplayRequest{}, fmt.Errorf("queue: get display entry %d: %w", id, err)
+	}
+	return d, nil
 }

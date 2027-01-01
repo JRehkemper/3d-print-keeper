@@ -1,12 +1,15 @@
 package web
 
 import (
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
+	"github.com/jrehkemper/3d-print-keeper/internal/errs"
 	"github.com/jrehkemper/3d-print-keeper/internal/queue"
 )
 
@@ -133,4 +136,122 @@ func queueStatuses(status string) []queue.Status {
 	default: // "" or "open": the default view
 		return []queue.Status{queue.StatusRequested, queue.StatusScheduled}
 	}
+}
+
+// handleQueueStatusTransition serves POST /queue/{id}/status (issue
+// 016): a row's status button — Schedule / Mark printed / Cancel. The
+// target status is the form's status field; the write is
+// queue.Transition: the state machine (issue 015) is the only source
+// of truth, so a crafted post naming an impossible target is rejected
+// exactly like a button would be, and the row stays where it was. A
+// bad id or a missing request gets the 404 page — htmx never produces
+// those from the rendered form, and a full page is the safe fallback.
+//
+// The answer follows the profile form's HTMX contract (issue 014): a
+// plain form post takes the PRG redirect with ?msg= (the no-JS
+// fallback every other form here uses); a request carrying htmx's
+// HX-Request header gets the swapped fragment — on success the re-read
+// row (what the database says after the move, not what was asked for),
+// on a rejected transition the message paragraph. A read-back failure
+// after a successful write is a server failure like any other; the 500
+// page is the codebase's answer, and no htmx swap can be built from a
+// failed read.
+func handleQueueStatusTransition(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || id <= 0 {
+			renderPage(w, r, http.StatusNotFound, "Not found", NotFound(r.URL.Path))
+			return
+		}
+
+		to := queue.Status(strings.TrimSpace(r.PostFormValue("status")))
+
+		_, err = deps.Queue.Transition(r.Context(), id, to)
+		switch {
+		case errors.Is(err, errs.ErrRequestNotFound):
+			renderPage(w, r, http.StatusNotFound, "Not found", NotFound(r.URL.Path))
+		case errors.Is(err, errs.ErrInvalidTransition):
+			replyQueueTransitionRejected(w, r, "That transition is not allowed.")
+		case err != nil:
+			// The residual branch: a database failure, or the
+			// concurrent-modification guard the service documents —
+			// unreachable in practice at single-owner personal scale.
+			slog.Error("web: transition print request", "id", id, "to", to, "error", err)
+			renderPage(w, r, http.StatusInternalServerError, "Queue", InternalError())
+		default:
+			replyQueueTransitionMoved(deps, w, r, id, to)
+		}
+	}
+}
+
+// replyQueueTransitionRejected answers a transition that wrote nothing —
+// the state machine said no — with the reason: a plain form post gets
+// the PRG redirect back to the queue list with ?msg= (the no-JS
+// fallback), an htmx request gets the message paragraph alone, which
+// swaps in place of the row.
+func replyQueueTransitionRejected(w http.ResponseWriter, r *http.Request, msg string) {
+	if isHTMXRequest(r) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if err := Message(msg).Render(r.Context(), w); err != nil {
+			slog.Error("web: render queue transition message", "error", err)
+		}
+		return
+	}
+	redirectWithMessage(w, r, "/queue/", msg)
+}
+
+// replyQueueTransitionMoved answers a successful transition: a plain
+// form post redirects back to the queue list with a confirmation, an
+// htmx request gets the re-read row swapped in place of the old one.
+func replyQueueTransitionMoved(deps Deps, w http.ResponseWriter, r *http.Request, id int64, to queue.Status) {
+	if isHTMXRequest(r) {
+		entry, err := deps.Queue.GetDisplay(r.Context(), id)
+		if err != nil {
+			slog.Error("web: read back moved print request", "id", id, "error", err)
+			renderPage(w, r, http.StatusInternalServerError, "Queue", InternalError())
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if err := QueueRow(entry).Render(r.Context(), w); err != nil {
+			slog.Error("web: render queue row", "error", err)
+		}
+		return
+	}
+	redirectWithMessage(w, r, "/queue/", transitionMessage(to))
+}
+
+// transitionMessage is the confirmation sentence of a successful
+// transition, per target status (issue 016). Only the three valid
+// targets ever reach here — the service's state machine is the gate.
+func transitionMessage(to queue.Status) string {
+	switch to {
+	case queue.StatusScheduled:
+		return "Request scheduled."
+	case queue.StatusPrinted:
+		return "Request marked printed."
+	case queue.StatusCancelled:
+		return "Request cancelled."
+	default: // unreachable: the state machine rejects every other target
+		return "Request moved."
+	}
+}
+
+// queueStatusURL builds the status-transition action URL of request id
+// (issue 016): every row button posts here with its target status in
+// the status field.
+func queueStatusURL(id int64) string {
+	return fmt.Sprintf("/queue/%d/status", id)
+}
+
+// queueRowID builds the id of request id's row element — the HTMX swap
+// target (issue 016). The id is all-safe for a CSS selector (digits and
+// dashes), which is what the row's forms' hx-target needs.
+func queueRowID(id int64) string {
+	return "request-" + strconv.FormatInt(id, 10)
+}
+
+// queueRowTarget builds the HTMX target selector for request id's row:
+// the #id of the element QueueRow renders.
+func queueRowTarget(id int64) string {
+	return "#" + queueRowID(id)
 }

@@ -86,6 +86,10 @@ type Deps struct {
 //   - GET /queue/new renders the create-a-request form (model, person,
 //     notes dropdowns/text) and POST to it creates the request through
 //     the queue service, redirecting back to the list (issue 016);
+//   - POST /queue/{id}/status moves a request through the lifecycle
+//     (Schedule / Mark printed / Cancel row buttons): plain posts take
+//     the PRG redirect, htmx requests the swapped row or rejection
+//     message (issue 016);
 //   - GET /search and GET /search/ search the archive by name,
 //     description, version notes, and tag names, ranked, with tag and
 //     format facets (issue 011; the ADR 0004 seam);
@@ -135,6 +139,10 @@ func Handler(deps Deps) http.Handler {
 	mux.HandleFunc("GET /queue/{$}", handleQueueList(deps))
 	mux.HandleFunc("GET /queue/new", handleQueueNewForm(deps))
 	mux.HandleFunc("POST /queue/new", handleQueueNewSubmit(deps))
+	// The status transitions (issue 016): every row's buttons post here
+	// with their target status in the status field; the plain form post
+	// and htmx's partial request share the route.
+	mux.HandleFunc("POST /queue/{id}/status", handleQueueStatusTransition(deps))
 	// The search page (issue 011): {$} matches "/search" and "/search/"
 	// exactly, like the models, queue, and people routes; the nav link
 	// points at the trailing-slash form.
