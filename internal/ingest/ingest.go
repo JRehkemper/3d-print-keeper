@@ -89,7 +89,7 @@ func (p *Pipeline) Import(ctx context.Context, path string, target Target) (Resu
 			path, info.Size(), p.maxBytes)
 	}
 
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- path comes from the caller: the operator's CLI argument or a sanitized upload temp path
 	if err != nil {
 		return Result{}, fmt.Errorf("ingest: import %s: open: %w", path, err)
 	}
