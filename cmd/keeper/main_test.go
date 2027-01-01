@@ -10,10 +10,11 @@ import (
 // TestRunSubcommandDispatch checks the subcommand router, including the
 // error paths of the migrate subcommand (issue 002: bad/missing
 // DATABASE_URL, unknown direction, invalid step count), the argument
-// handling of import (issue 005), and the argument/flag handling of
-// backup and restore (issue 018 — including the gate that refuses a
-// restore without --confirm). None of these cases needs a running
-// database: every one of them fails before a connection is attempted.
+// handling of import (issue 005), the argument/flag handling of backup
+// and restore (issue 018 — including the gate that refuses a restore
+// without --confirm), and the healthcheck's guard rails (issue 51).
+// None of these cases needs a running database: every one of them
+// fails before a connection is attempted.
 func TestRunSubcommandDispatch(t *testing.T) {
 	// A real sample file for the import cases that get past argument
 	// parsing; none of them reaches the database.
@@ -194,6 +195,16 @@ func TestRunSubcommandDispatch(t *testing.T) {
 			wantErr: `unknown flag "--wat"`,
 		},
 		{
+			name:    "healthcheck without LISTEN_ADDR",
+			args:    []string{"healthcheck"},
+			wantErr: "LISTEN_ADDR is required",
+		},
+		{
+			name:    "healthcheck with positional argument",
+			args:    []string{"healthcheck", "extra"},
+			wantErr: "unexpected argument",
+		},
+		{
 			name:    "unknown subcommand",
 			args:    []string{"bogus"},
 			wantErr: `unknown subcommand "bogus"`,
@@ -202,9 +213,10 @@ func TestRunSubcommandDispatch(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Start from a clean slate so a DATABASE_URL exported in the
-			// developer's shell cannot change the outcome.
+			// Start from a clean slate so a DATABASE_URL or LISTEN_ADDR
+			// exported in the developer's shell cannot change the outcome.
 			t.Setenv("DATABASE_URL", "")
+			t.Setenv("LISTEN_ADDR", "")
 			for key, value := range tt.env {
 				t.Setenv(key, value)
 			}
