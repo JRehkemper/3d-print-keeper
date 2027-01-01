@@ -121,7 +121,9 @@ is validated at startup with a clear error:
   `PATH`). Changes that touch the database also need `make
   test-integration` (`docker compose up -d db` locally or set
   `DATABASE_URL`); the tests create a scratch database per run and skip
-  with a clear message when no server is reachable.
+  with a clear message when no server is reachable. CI also runs the
+  security scans (issue 52) on every PR: `make security` locally
+  (govulncheck + gosec, installed like golangci-lint).
 
 ## Documents
 

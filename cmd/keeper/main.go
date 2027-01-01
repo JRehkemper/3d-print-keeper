@@ -224,7 +224,7 @@ func importCmd(ctx context.Context, args []string) error {
 	}
 
 	// Fail fast on a missing path before touching the database.
-	if _, err := os.Stat(path); err != nil {
+	if _, err := os.Stat(path); err != nil { // #nosec G703 -- path is the operator's own CLI argument; keeper import archives the file they point at
 		return fmt.Errorf("keeper import: %w", err)
 	}
 
