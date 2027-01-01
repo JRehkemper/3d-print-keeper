@@ -243,9 +243,9 @@ func ModelsList(models []db.Model, page, pages int, sort string, tag string) tem
 				}
 				if m.SourceSite != nil {
 					var templ_7745c5c3_Var13 string
-					templ_7745c5c3_Var13, templ_7745c5c3_Err = templ.JoinStringErrs(*m.SourceSite)
+					templ_7745c5c3_Var13, templ_7745c5c3_Err = templ.JoinStringErrs(displaySite(*m.SourceSite))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/models.templ`, Line: 55, Col: 23}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/models.templ`, Line: 55, Col: 36}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var13))
 					if templ_7745c5c3_Err != nil {

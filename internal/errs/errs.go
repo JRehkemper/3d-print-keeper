@@ -21,3 +21,20 @@ var ErrNoTarget = errors.New("exactly one target is required: --model <id> or --
 // a new model name. It originates in ingest.Pipeline.Import's target
 // validation (the CLI flags --model and --new are mutually exclusive).
 var ErrBothTargets = errors.New("--model and --new are mutually exclusive")
+
+// ErrRequestNotFound reports that a print request id does not exist. It
+// originates in queue.Service, which wraps it when a transition or a
+// file choice finds no request.
+var ErrRequestNotFound = errors.New("print request not found")
+
+// ErrInvalidTransition reports a status transition the print queue's
+// state machine does not allow (ARCHITECTURE §8: requested → scheduled
+// → printed; requested and scheduled may be cancelled; printed and
+// cancelled are terminal). It originates in queue.Service.Transition.
+var ErrInvalidTransition = errors.New("invalid status transition")
+
+// ErrFileNotOfModel reports a chosen file that does not belong to the
+// print request's model — including a file id that does not exist at
+// all, which cannot belong to anything. It originates in
+// queue.Service.ChooseFile.
+var ErrFileNotOfModel = errors.New("file does not belong to the model")

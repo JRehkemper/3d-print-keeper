@@ -38,6 +38,11 @@ type TestDB struct {
 	Pool    *pgxpool.Pool  // open pool on the scratch database
 	Store   *storage.Store // blob store rooted in BlobDir
 	BlobDir string         // the store's root; blobs live under BlobDir/blobs
+
+	// DatabaseURL is the scratch database's connection string — what a
+	// CLI-level test (keeper backup/restore, issue 018) points the
+	// subcommands at.
+	DatabaseURL string
 }
 
 // NewTestDB creates a fresh, uniquely named scratch database on the server
@@ -106,7 +111,12 @@ func NewTestDB(ctx context.Context, t *testing.T, rawURL string) *TestDB {
 		t.Fatalf("testdb: new blob store: %v", err)
 	}
 
-	return &TestDB{Pool: pool, Store: store, BlobDir: blobDir}
+	return &TestDB{
+		Pool:        pool,
+		Store:       store,
+		BlobDir:     blobDir,
+		DatabaseURL: testURL.String(),
+	}
 }
 
 // SeedModel inserts a model named name and returns its id. The test fails
