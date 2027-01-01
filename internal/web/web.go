@@ -83,6 +83,9 @@ type Deps struct {
 //   - GET /queue and GET /queue/ list the print requests — open by
 //     default, filterable by ?status= — with model, requester, status,
 //     timestamps, notes, and the chosen G-code file (issue 016);
+//   - GET /queue/new renders the create-a-request form (model, person,
+//     notes dropdowns/text) and POST to it creates the request through
+//     the queue service, redirecting back to the list (issue 016);
 //   - GET /search and GET /search/ search the archive by name,
 //     description, version notes, and tag names, ranked, with tag and
 //     format facets (issue 011; the ADR 0004 seam);
@@ -126,10 +129,12 @@ func Handler(deps Deps) http.Handler {
 	mux.HandleFunc("GET /api/v1/files/{id}/download", handleFileDownload(deps))
 	// The queue page (issue 016): {$} matches "/queue" and "/queue/"
 	// exactly, like the models, search, and people routes; the nav link
-	// points at the trailing-slash form. The write routes (create,
-	// transitions, choose-file) land as more specific patterns under
-	// this shape in the issue's follow-up commits.
+	// points at the trailing-slash form. The create form is the more
+	// specific pattern below; the transition and choose-file routes land
+	// as further specific patterns in the issue's follow-up commits.
 	mux.HandleFunc("GET /queue/{$}", handleQueueList(deps))
+	mux.HandleFunc("GET /queue/new", handleQueueNewForm(deps))
+	mux.HandleFunc("POST /queue/new", handleQueueNewSubmit(deps))
 	// The search page (issue 011): {$} matches "/search" and "/search/"
 	// exactly, like the models, queue, and people routes; the nav link
 	// points at the trailing-slash form.

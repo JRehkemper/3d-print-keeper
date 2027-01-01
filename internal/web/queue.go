@@ -3,8 +3,10 @@ package web
 import (
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 
+	"github.com/jrehkemper/3d-print-keeper/internal/db"
 	"github.com/jrehkemper/3d-print-keeper/internal/queue"
 )
 
@@ -50,6 +52,62 @@ func normalizeQueueStatus(s string) string {
 		return s
 	default:
 		return ""
+	}
+}
+
+// handleQueueNewForm serves GET /queue/new: the create-a-request form
+// (issue 016) — dropdowns of the archive's models and people, plus a
+// notes textarea. The form is plain HTML (no JS): submitting it posts to
+// /queue/new, and the PRG redirect lands back on the queue list. The
+// model dropdown reads through the list page's capped query (personal
+// scale keeps the archive well under the cap); an archive missing
+// models or people gets a hint instead of an unusable form.
+func handleQueueNewForm(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		models, _, err := db.ListModels(r.Context(), deps.Pool, 1, maxModelsPageSize, sortName, "")
+		if err != nil {
+			slog.Error("web: list models for queue form", "error", err)
+			renderPage(w, r, http.StatusInternalServerError, "New print request", InternalError())
+			return
+		}
+		people, err := db.ListPeople(r.Context(), deps.Pool)
+		if err != nil {
+			slog.Error("web: list people for queue form", "error", err)
+			renderPage(w, r, http.StatusInternalServerError, "New print request", InternalError())
+			return
+		}
+		renderPage(w, r, 0, "New print request", QueueNewForm(models, people))
+	}
+}
+
+// handleQueueNewSubmit serves POST /queue/new: the create form's submit
+// (issue 016). The model and person ids must parse and be positive —
+// anything else is refused with a message and the PRG redirect lands
+// back on the queue list. The write itself is queue.Create (issue 015's
+// service): the handler decides nothing about the lifecycle. A
+// foreign-key violation means the form named a model or person that no
+// longer exists; any other failure is logged and answered with the 500
+// page.
+func handleQueueNewSubmit(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		modelID, modelErr := strconv.ParseInt(strings.TrimSpace(r.PostFormValue("model_id")), 10, 64)
+		personID, personErr := strconv.ParseInt(strings.TrimSpace(r.PostFormValue("person_id")), 10, 64)
+		if modelErr != nil || personErr != nil || modelID <= 0 || personID <= 0 {
+			redirectWithMessage(w, r, "/queue/", "Select a model and a person to request.")
+			return
+		}
+		notes := strings.TrimSpace(r.PostFormValue("notes"))
+
+		_, err := deps.Queue.Create(r.Context(), modelID, personID, notes)
+		switch {
+		case isForeignKeyViolation(err):
+			redirectWithMessage(w, r, "/queue/", "That model or person no longer exists.")
+		case err != nil:
+			slog.Error("web: create print request", "model_id", modelID, "person_id", personID, "error", err)
+			renderPage(w, r, http.StatusInternalServerError, "Queue", InternalError())
+		default:
+			redirectWithMessage(w, r, "/queue/", "Print request created.")
+		}
 	}
 }
 

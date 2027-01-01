@@ -15,6 +15,8 @@ package web_test
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +24,25 @@ import (
 	"github.com/jrehkemper/3d-print-keeper/internal/db"
 	"github.com/jrehkemper/3d-print-keeper/internal/queue"
 )
+
+// queueRedirectMsg asserts the PRG redirect (303) to the queue pages and
+// returns the ?msg= value the redirect carries.
+func queueRedirectMsg(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	res := rec.Result()
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("status = %d, want 303 (PRG redirect)", res.StatusCode)
+	}
+	loc := res.Header.Get("Location")
+	u, err := url.Parse(loc)
+	if err != nil {
+		t.Fatalf("parse location %q: %v", loc, err)
+	}
+	if !strings.HasPrefix(u.Path, "/queue") {
+		t.Errorf("redirect target = %q, want the queue pages", loc)
+	}
+	return u.Query().Get("msg")
+}
 
 // TestQueueListPage covers the queue list page end to end (issue 016):
 // the default view shows the open requests (requested + scheduled) in
@@ -221,4 +242,168 @@ func TestQueueListPageEmpty(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "No printed print requests.") {
 		t.Errorf("empty filtered view lacks its message: %s", rec.Body.String())
 	}
+}
+
+// TestQueueNewFormPage covers the create-a-request form (issue 016):
+// the dropdowns carry every model and every person, the notes textarea
+// and the submit button are there, and the list page links to the form.
+// An archive missing models or people gets the hint instead of an
+// unusable form.
+func TestQueueNewFormPage(t *testing.T) {
+	ctx := t.Context()
+	h, d := archiveHandler(t)
+
+	benchyID := seedModel(ctx, t, d, "Benchy", 1)
+	wallID := seedModel(ctx, t, d, "Wall Mount", 1)
+	adaID, err := db.InsertPerson(ctx, d.Pool, "Ada", nil, nil)
+	if err != nil {
+		t.Fatalf("InsertPerson: %v", err)
+	}
+
+	rec := get(t, h, "/queue/new")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		`<select name="model_id">`,
+		fmt.Sprintf(`<option value="%d">Benchy</option>`, benchyID),
+		fmt.Sprintf(`<option value="%d">Wall Mount</option>`, wallID),
+		fmt.Sprintf(`<option value="%d">Ada</option>`, adaID),
+		`<textarea name="notes"`,
+		`<button type="submit">Create request</button>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("form lacks %q: %s", want, body)
+		}
+	}
+
+	// The list page links to the form.
+	rec = get(t, h, "/queue/")
+	if !strings.Contains(rec.Body.String(), `<a href="/queue/new">New print request</a>`) {
+		t.Errorf("queue list lacks the create link: %s", rec.Body.String())
+	}
+}
+
+// TestQueueNewFormPageEmpty covers the form's hint branch (issue 016):
+// an archive without people (or models) cannot make a request, and the
+// page says so instead of rendering an unusable form.
+func TestQueueNewFormPageEmpty(t *testing.T) {
+	ctx := t.Context()
+	h, d := archiveHandler(t)
+	seedModel(ctx, t, d, "Benchy", 1) // models exist, no people
+
+	rec := get(t, h, "/queue/new")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "A print request names a model and a person") {
+		t.Errorf("hint missing: %s", body)
+	}
+	if strings.Contains(body, `<select name="person_id">`) {
+		t.Errorf("unusable form rendered: %s", body)
+	}
+}
+
+// TestQueueNewSubmit covers the create form's submit (issue 016): a
+// valid post creates the request through the queue service and redirects
+// back to the list with a message (PRG) — the request then shows on the
+// queue page. A missing, malformed, or non-positive id is refused with a
+// message and nothing is written; an id that no longer exists (the
+// foreign-key branch) is refused too.
+func TestQueueNewSubmit(t *testing.T) {
+	ctx := t.Context()
+	h, d := archiveHandler(t)
+	svc := queue.New(d.Pool)
+
+	benchyID := seedModel(ctx, t, d, "Benchy", 1)
+	adaID, err := db.InsertPerson(ctx, d.Pool, "Ada", nil, nil)
+	if err != nil {
+		t.Fatalf("InsertPerson: %v", err)
+	}
+
+	t.Run("a valid post creates the request", func(t *testing.T) {
+		rec := postForm(t, h, "/queue/new", url.Values{
+			"model_id":  {fmt.Sprint(benchyID)},
+			"person_id": {fmt.Sprint(adaID)},
+			"notes":     {"needs printing"},
+		})
+		if msg := queueRedirectMsg(t, rec); msg != "Print request created." {
+			t.Errorf("msg = %q, want %q", msg, "Print request created.")
+		}
+
+		entries, err := svc.ListEntries(ctx)
+		if err != nil {
+			t.Fatalf("ListEntries: %v", err)
+		}
+		if len(entries) != 1 {
+			t.Fatalf("queue holds %d requests, want 1", len(entries))
+		}
+		if entries[0].ModelName != "Benchy" || entries[0].PersonName != "Ada" {
+			t.Errorf("entry names = %q / %q, want Benchy / Ada", entries[0].ModelName, entries[0].PersonName)
+		}
+		if entries[0].Request.Notes == nil || *entries[0].Request.Notes != "needs printing" {
+			t.Errorf("notes = %+v, want 'needs printing'", entries[0].Request.Notes)
+		}
+
+		// The PRG redirect's target shows it.
+		rec = get(t, h, "/queue/")
+		if !strings.Contains(rec.Body.String(), "needs printing") {
+			t.Errorf("queue page lacks the new request: %s", rec.Body.String())
+		}
+	})
+
+	t.Run("missing, malformed, or non-positive ids are refused", func(t *testing.T) {
+		tests := []struct {
+			name  string
+			value url.Values
+		}{
+			{
+				name:  "missing model id",
+				value: url.Values{"person_id": {fmt.Sprint(adaID)}},
+			},
+			{
+				name:  "missing person id",
+				value: url.Values{"model_id": {fmt.Sprint(benchyID)}},
+			},
+			{
+				name:  "malformed model id",
+				value: url.Values{"model_id": {"abc"}, "person_id": {fmt.Sprint(adaID)}},
+			},
+			{
+				name:  "non-positive person id",
+				value: url.Values{"model_id": {fmt.Sprint(benchyID)}, "person_id": {"0"}},
+			},
+			{
+				name:  "empty form",
+				value: url.Values{},
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				rec := postForm(t, h, "/queue/new", tt.value)
+				if msg := queueRedirectMsg(t, rec); msg != "Select a model and a person to request." {
+					t.Errorf("msg = %q, want the refusal", msg)
+				}
+			})
+		}
+		entries, err := svc.ListEntries(ctx)
+		if err != nil {
+			t.Fatalf("ListEntries: %v", err)
+		}
+		if len(entries) != 1 { // only the valid one from the previous subtest
+			t.Errorf("refusals wrote %d requests, want the queue untouched at 1", len(entries))
+		}
+	})
+
+	t.Run("an id that no longer exists is refused", func(t *testing.T) {
+		rec := postForm(t, h, "/queue/new", url.Values{
+			"model_id":  {fmt.Sprint(benchyID)},
+			"person_id": {"999999"},
+		})
+		if msg := queueRedirectMsg(t, rec); msg != "That model or person no longer exists." {
+			t.Errorf("msg = %q, want the stale-id refusal", msg)
+		}
+	})
 }

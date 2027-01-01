@@ -1,6 +1,9 @@
 package web
 
 import (
+	"strconv"
+
+	"github.com/jrehkemper/3d-print-keeper/internal/db"
 	"github.com/jrehkemper/3d-print-keeper/internal/queue"
 )
 
@@ -48,6 +51,9 @@ templ QueueList(entries []queue.DisplayRequest, status, msg string) {
 			</select></label>
 		<button type="submit">Filter</button>
 	</form>
+	<p>
+		<a href="/queue/new">New print request</a>
+	</p>
 	if len(entries) == 0 {
 		if status == "" || status == "open" {
 			<p>No open print requests.</p>
@@ -117,5 +123,39 @@ templ QueueList(entries []queue.DisplayRequest, status, msg string) {
 				}
 			</tbody>
 		</table>
+	}
+}
+
+// QueueNewForm is the create-a-request form (GET /queue/new, issue 016):
+// dropdowns of the archive's models and people, plus a notes textarea.
+// Submitting posts to /queue/new; the PRG redirect lands back on the
+// queue list with the outcome in ?msg=. Plain HTML — no JS. An archive
+// without models or people gets the hint instead of an unusable form.
+templ QueueNewForm(models []db.Model, people []db.Person) {
+	<h2>New print request</h2>
+	if len(models) == 0 || len(people) == 0 {
+		<p>
+			A print request names a model and a person — add one of each
+			first: <a href="/models/new">a new model</a> or
+			<a href="/people/">a person</a>.
+		</p>
+	} else {
+		<form method="post" action="/queue/new">
+			<label>Model<br />
+				<select name="model_id">
+					for _, m := range models {
+						<option value={ strconv.FormatInt(m.ID, 10) }>{ m.Name }</option>
+					}
+				</select></label>
+			<label>Person<br />
+				<select name="person_id">
+					for _, p := range people {
+						<option value={ strconv.FormatInt(p.ID, 10) }>{ p.Name }</option>
+					}
+				</select></label>
+			<label>Notes<br />
+				<textarea name="notes" rows="3"></textarea></label>
+			<button type="submit">Create request</button>
+		</form>
 	}
 }
