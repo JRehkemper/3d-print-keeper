@@ -3,61 +3,59 @@ package web
 import "github.com/jrehkemper/3d-print-keeper/internal/db"
 
 // ModelNewForm is the new-model upload form (GET/POST /models/new, issue
-// 008): model name, description, optional version label, optional source
-// reference (issue 017: URL and note), and one or more files (multipart).
-// After an error the form re-renders with the submitted values and the
-// error in msg; on success the request redirects to the new model's
-// detail page (PRG). Plain form — it works without JS.
+// 008; redesigned for issue 75): model name, description, optional
+// version label, optional source reference (issue 017: URL and note),
+// and one or more files (multipart) — the fields laid out on a card
+// panel in a grid. After an error the form re-renders with the
+// submitted values and the error in msg; on success the request
+// redirects to the new model's detail page (PRG). Plain form — it works
+// without JS.
 templ ModelNewForm(f newModelForm, msg string) {
 	<h2>New model</h2>
 	if msg != "" {
 		<p class="message">{ msg }</p>
 	}
-	<form method="post" action="/models/new" enctype="multipart/form-data">
-		<p>
-			<label>Name<br /><input type="text" name="name" value={ f.name } required /></label>
-		</p>
-		<p>
-			<label>Description<br /><textarea name="description" rows="3">{ f.description }</textarea></label>
-		</p>
-		<p>
-			<label>Version label<br /><input type="text" name="label" value={ f.label } /></label>
-		</p>
-		<p>
-			<label>Source URL<br /><input type="url" name="source_url" value={ f.sourceURL } placeholder="https://www.thingiverse.com/thing:..." /></label>
-		</p>
-		<p>
-			<label>Source note<br /><textarea name="source_note" rows="3">{ f.sourceNote }</textarea></label>
-		</p>
-		<p>
-			<label>Files<br /><input type="file" name="files" multiple required /></label>
-		</p>
-		<button type="submit">Create model</button>
-	</form>
-	<p><a href="/models/">Back to models</a></p>
+	<section class="card">
+		<form method="post" action="/models/new" enctype="multipart/form-data">
+			<div class="form-grid">
+				<label>Name<br /><input type="text" name="name" value={ f.name } required /></label>
+				<label>Description<br /><textarea name="description" rows="3">{ f.description }</textarea></label>
+				<label>Version label<br /><input type="text" name="label" value={ f.label } /></label>
+				<label>Source URL<br /><input type="url" name="source_url" value={ f.sourceURL } placeholder="https://www.thingiverse.com/thing:..." /></label>
+				<label>Source note<br /><textarea name="source_note" rows="3">{ f.sourceNote }</textarea></label>
+				<label>Files<br /><input type="file" name="files" multiple required /></label>
+			</div>
+			<button type="submit">Create model</button>
+		</form>
+	</section>
+	<p class="toolbar">
+		<a class="btn btn-ghost" href="/models/">Back to models</a>
+	</p>
 }
 
 // VersionUploadForm is the add-a-version upload form
-// (GET/POST /models/{id}/versions/new, issue 008): an optional version
-// label and notes plus one or more files, posted to the model's version
-// form. Every file becomes its own version. Plain form — it works without
-// JS; the result arrives as a redirect message on the detail page.
+// (GET/POST /models/{id}/versions/new, issue 008; redesigned for issue
+// 75): an optional version label and notes plus one or more files,
+// posted to the model's version form — the fields laid out on a card
+// panel in a grid. Every file becomes its own version. Plain form — it
+// works without JS; the result arrives as a redirect message on the
+// detail page.
 templ VersionUploadForm(m db.Model, label, notes, msg string) {
 	<h2>Add a version to { m.Name }</h2>
 	if msg != "" {
 		<p class="message">{ msg }</p>
 	}
-	<form method="post" action={ versionUploadURL(m.ID) } enctype="multipart/form-data">
-		<p>
-			<label>Version label<br /><input type="text" name="label" value={ label } /></label>
-		</p>
-		<p>
-			<label>Notes<br /><textarea name="notes" rows="3">{ notes }</textarea></label>
-		</p>
-		<p>
-			<label>Files<br /><input type="file" name="files" multiple required /></label>
-		</p>
-		<button type="submit">Add version</button>
-	</form>
-	<p><a href={ modelURL(m.ID) }>Back to { m.Name }</a></p>
+	<section class="card">
+		<form method="post" action={ versionUploadURL(m.ID) } enctype="multipart/form-data">
+			<div class="form-grid">
+				<label>Version label<br /><input type="text" name="label" value={ label } /></label>
+				<label>Notes<br /><textarea name="notes" rows="3">{ notes }</textarea></label>
+				<label>Files<br /><input type="file" name="files" multiple required /></label>
+			</div>
+			<button type="submit">Add version</button>
+		</form>
+	</section>
+	<p class="toolbar">
+		<a class="btn btn-ghost" href={ modelURL(m.ID) }>Back to { m.Name }</a>
+	</p>
 }
