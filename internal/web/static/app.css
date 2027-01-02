@@ -342,6 +342,18 @@ form p {
   margin-bottom: 0.75rem;
 }
 
+/* Inline row forms (the queue's choose-file): select and button side
+ * by side at their natural widths, inside a toolbar row. */
+form.inline {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+form.inline select {
+  width: auto;
+}
+
 /* Search result cards: the preview thumbnail beside the name and the
  * meta lines, text wrapping instead of overflowing. */
 .result-card {
