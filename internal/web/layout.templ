@@ -8,12 +8,18 @@ package web
 // The Search, Queue, and Tags nav links were visible stubs while their
 // issues were open; Search (011), Queue (016), and Tags (009) are real
 // pages now.
+//
+// The color-scheme meta (issue 74) tells the browser the page supports
+// both themes: the dark theme itself is the token switch in app.css
+// (prefers-color-scheme), and the meta lets native controls — form
+// fields, dropdowns, scrollbars — theme along without a flash.
 templ Page(title string, content templ.Component) {
 	<!DOCTYPE html>
 	<html lang="en">
 		<head>
 			<meta charset="utf-8">
 			<meta name="viewport" content="width=device-width, initial-scale=1">
+			<meta name="color-scheme" content="light dark">
 			<title>{ title }</title>
 			<link rel="stylesheet" href="/static/app.css">
 			<script src="/static/htmx.min.js"></script>

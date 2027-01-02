@@ -73,7 +73,6 @@ async function initViewer(el, THREE, STLLoader, OrbitControls) {
 		renderer.setSize(width, height, false);
 
 		const scene = new THREE.Scene();
-		scene.background = new THREE.Color(0xffffff);
 		const mesh = new THREE.Mesh(geometry, new THREE.MeshPhongMaterial({ color: 0xb0b0b0 }));
 		scene.add(mesh);
 		const light = new THREE.DirectionalLight(0xffffff, 2.5);
@@ -98,7 +97,19 @@ async function initViewer(el, THREE, STLLoader, OrbitControls) {
 			camera.updateProjectionMatrix();
 			render();
 		});
-		render();
+
+		// The scene background follows the OS theme (issue 74): the
+		// light theme keeps the white backdrop, the dark theme paints
+		// the dark surface color the canvas sits on (mirroring
+		// app.css's --surface). The listener re-paints and re-renders
+		// when the preference changes while the page is open.
+		const themeQuery = window.matchMedia("(prefers-color-scheme: dark)");
+		function applyTheme() {
+			scene.background = new THREE.Color(themeQuery.matches ? 0x171f2b : 0xffffff);
+			render();
+		}
+		themeQuery.addEventListener("change", applyTheme);
+		applyTheme();
 
 		// The canvas is up: the static preview served its purpose.
 		if (fallback) {
