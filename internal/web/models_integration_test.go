@@ -271,19 +271,19 @@ func TestModelDetailPage(t *testing.T) {
 		rec := get(t, h, fmt.Sprintf("/models/%d", id))
 		body := rec.Body.String()
 		for _, want := range []string{
-			"Print requests",     // the section header
-			">Ada</a>",           // the requester, linked
-			"<td>requested</td>", // the open request's status
-			"<td>scheduled</td>", // the scheduled request's status
-			"print this one",     // the open request's notes
-			`href="/queue/"`,     // the pointer to the queue page
+			"Print requests",                               // the section header
+			">Ada</a>",                                    // the requester, linked
+			`<span class="badge">requested</span>`,        // the open request's status
+			`<span class="badge">scheduled</span>`,        // the scheduled request's status
+			"print this one",                              // the open request's notes
+			`href="/queue/"`,                              // the pointer to the queue page
 		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("detail page lacks %q: %s", want, body)
 			}
 		}
 		// The printed request is terminal: out of the section.
-		if strings.Contains(body, "<td>printed</td>") {
+		if strings.Contains(body, "badge badge-printed") {
 			t.Errorf("detail page shows a terminal request: %s", body)
 		}
 	})

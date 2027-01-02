@@ -47,26 +47,26 @@ func TestUploadNewModelSource(t *testing.T) {
 		url       string
 		note      string
 		wantSite  string
-		wantBadge string // how the page reads it: "From Thingiverse"
+		wantBadge string // the badge's markup on the page: "From" + the site in a badge pill
 	}{
 		{
 			name:      "thingiverse",
 			url:       "https://www.thingiverse.com/thing:12345",
 			note:      "printed twice, shelf copy",
 			wantSite:  source.SiteThingiverse,
-			wantBadge: "From Thingiverse",
+			wantBadge: `From <span class="badge">Thingiverse</span>`,
 		},
 		{
 			name:      "printables",
 			url:       "http://printables.com/model/xyz",
 			wantSite:  source.SitePrintables,
-			wantBadge: "From Printables",
+			wantBadge: `From <span class="badge">Printables</span>`,
 		},
 		{
 			name:      "other host",
 			url:       "https://my-site.example.com/bracket",
 			wantSite:  source.SiteOther,
-			wantBadge: "From Other",
+			wantBadge: `From <span class="badge">Other</span>`,
 		},
 	}
 	for _, tt := range tests {
@@ -212,7 +212,7 @@ func TestSourceEditForm(t *testing.T) {
 		// The detail page shows the badge, the link, and the note.
 		rec2 := get(t, h, "/models/"+strconv.FormatInt(id, 10))
 		body := rec2.Body.String()
-		for _, want := range []string{"From Thingiverse", "https://www.thingiverse.com/thing:777", "the shelf copy"} {
+		for _, want := range []string{`From <span class="badge">Thingiverse</span>`, "https://www.thingiverse.com/thing:777", "the shelf copy"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("detail page lacks %q: %s", want, body)
 			}
@@ -254,7 +254,7 @@ func TestSourceEditForm(t *testing.T) {
 			t.Errorf("source columns = (%v, %v, %v) after clearing, want all NULL", srcURL, site, note)
 		}
 		rec2 := get(t, h, "/models/"+strconv.FormatInt(id, 10))
-		if strings.Contains(rec2.Body.String(), "From Thingiverse") {
+		if strings.Contains(rec2.Body.String(), `From <span class="badge">Thingiverse</span>`) {
 			t.Errorf("detail page still shows the badge after clearing: %s", rec2.Body.String())
 		}
 	})
