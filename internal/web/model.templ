@@ -8,68 +8,65 @@ import (
 	"github.com/jrehkemper/3d-print-keeper/internal/queue"
 )
 
-// ModelDetail is the model detail page (GET /models/{id}, issue 007): the
-// model's version timeline — newest first — with each version's label,
-// notes, and files (original name, format, size, download link, and the
-// "download with client" link next to it — issue 41: the plain href into
-// the localhost client's default port, host being the request's Host
-// header so the client can resolve the URL), and, for versions whose STL
-// import rendered one, the preview image (issue 68), the G-code files'
-// extracted profiles (issue 013), the model's source reference with its
-// edit form (issue 017), the model's tags with their remove forms and
-// the add-tag form (issue 009), the model's open print requests
-// (issue 016: who wants it printed, and when it was requested), plus any
-// ?msg= carried by a redirect (the upload forms, issue 008, the source
-// form, and the tag forms land here after a write). viewer (issue 69)
-// is the interactive 3D preview's target — nil when no version
-// qualifies, and the section then does not render: its fallback is the
-// target version's static preview image, so the section only exists
-// when that image exists. The model's image files (photos and reference
-// shots, issue 70) are grouped into their own section — linked
-// thumbnails, the download endpoint's content type driving the
-// rendering. Absent fields render as clear placeholders rather than
-// blank confusion.
+// ModelDetail is the model detail page (GET /models/{id}, issue 007;
+// redesigned for issue 75): the page reads as a stack of cards — the
+// model's header (name, description), its source reference with the
+// edit form (issue 017), the interactive 3D preview (issue 69), one
+// card per version in the timeline (newest first) with its label,
+// notes, files, and the G-code files' extracted profiles (issue 013),
+// the model's image thumbnails (issue 70), its tags as chips with the
+// remove and add forms (issue 009), and its open print requests as
+// status-badge rows (issue 016). viewer is the interactive 3D
+// preview's target — nil when no version qualifies, and the section
+// then does not render: its fallback is the target version's static
+// preview image, so the section only exists when that image exists.
+// Absent fields render as clear placeholders rather than blank
+// confusion. Any ?msg= carried by a redirect (the upload forms, issue
+// 008, the source form, and the tag forms land here after a write)
+// shows as the page's message callout.
 templ ModelDetail(m db.Model, timeline []versionTimeline, viewer *viewerTarget, images []db.File, tags []db.Tag, availableTags []db.Tag, host string, requests []queue.DisplayRequest, msg string) {
-	<h2>{ m.Name }</h2>
 	if msg != "" {
 		<p class="message">{ msg }</p>
 	}
-	if m.Description != nil {
-		<p>{ *m.Description }</p>
-	}
-	<h3>Source</h3>
-	if m.SourceSite != nil {
-		<p>
-			From { displaySite(*m.SourceSite) }
-			if m.SourceURL != nil {
-				<a href={ *m.SourceURL }>↗</a>
-			}
-		</p>
-	}
-	if m.SourceNote != nil {
-		<p>{ *m.SourceNote }</p>
-	}
-	<form method="post" action={ modelSourceURL(m.ID) }>
-		<p>
-			<label>Source URL<br />
+	<section class="card">
+		<h2>{ m.Name }</h2>
+		if m.Description != nil {
+			<p>{ *m.Description }</p>
+		}
+	</section>
+	<section class="card">
+		<h3>Source</h3>
+		if m.SourceSite != nil {
+			<p class="meta">
+				From <span class="badge">{ displaySite(*m.SourceSite) }</span>
 				if m.SourceURL != nil {
-					<input type="url" name="source_url" value={ *m.SourceURL } />
-				} else {
-					<input type="url" name="source_url" />
+					<a href={ *m.SourceURL }>↗</a>
 				}
-			</label>
-		</p>
-		<p>
-			<label>Source note<br />
-				if m.SourceNote != nil {
-					<textarea name="source_note" rows="3">{ *m.SourceNote }</textarea>
-				} else {
-					<textarea name="source_note" rows="3"></textarea>
-				}
-			</label>
-		</p>
-		<button type="submit">Save source</button>
-	</form>
+			</p>
+		}
+		if m.SourceNote != nil {
+			<p class="meta">{ *m.SourceNote }</p>
+		}
+		<form method="post" action={ modelSourceURL(m.ID) }>
+			<div class="form-grid">
+				<label>Source URL<br />
+					if m.SourceURL != nil {
+						<input type="url" name="source_url" value={ *m.SourceURL } />
+					} else {
+						<input type="url" name="source_url" />
+					}
+				</label>
+				<label>Source note<br />
+					if m.SourceNote != nil {
+						<textarea name="source_note" rows="3">{ *m.SourceNote }</textarea>
+					} else {
+						<textarea name="source_note" rows="3"></textarea>
+					}
+				</label>
+			</div>
+			<button type="submit">Save source</button>
+		</form>
+	</section>
 	if viewer != nil {
 		// The interactive 3D preview (issue 69): progressive
 		// enhancement. The section renders the target version's
@@ -79,22 +76,22 @@ templ ModelDetail(m db.Model, timeline []versionTimeline, viewer *viewerTarget, 
 		// a canvas when it can. No JS, a library that fails to load,
 		// or a mesh that fails to fetch or parse all leave the image
 		// in place — never a blank canvas.
-		<section>
+		<section class="card">
 			<h3>3D preview</h3>
 			<div class="viewer" data-viewer="true" data-mesh-url={ viewer.MeshURL }>
 				<img class="preview" src={ viewer.PreviewURL }
 					alt={ fmt.Sprintf("Isometric preview of version %d of %s", viewer.VersionNo, m.Name) } />
 			</div>
-			<p>
+			<p class="meta">
 				<small>Drag to rotate, scroll to zoom.</small>
 			</p>
 		</section>
 	}
 	if len(timeline) == 0 {
-		<p>No versions yet — import a file to create the first one.</p>
+		<p class="empty">No versions yet — import a file to create the first one.</p>
 	} else {
 		for _, vt := range timeline {
-			<section>
+			<section class="card">
 				<h3>Version { vt.version.VersionNo }</h3>
 				if vt.version.Label != nil {
 					<p>{ *vt.version.Label }</p>
@@ -102,7 +99,7 @@ templ ModelDetail(m db.Model, timeline []versionTimeline, viewer *viewerTarget, 
 				if vt.version.Notes != nil {
 					<p>{ *vt.version.Notes }</p>
 				}
-				<p>Created { vt.version.CreatedAt.Format("2006-01-02") }</p>
+				<p class="meta">Created { vt.version.CreatedAt.Format("2006-01-02") }</p>
 				if vt.version.PreviewSHA256 != nil {
 					// The version's rendered preview (issue 68): the STL
 					// mesh rendered to PNG at import time, streamed by
@@ -114,15 +111,15 @@ templ ModelDetail(m db.Model, timeline []versionTimeline, viewer *viewerTarget, 
 						alt={ fmt.Sprintf("Isometric preview of version %d of %s", vt.version.VersionNo, m.Name) } />
 				}
 				if len(vt.files) == 0 {
-					<p>No files in this version.</p>
+					<p class="meta">No files in this version.</p>
 				} else {
 					for _, f := range vt.files {
-						<p>
+						<div class="file-row">
 							<a href={ fileDownloadURL(f.ID) }>{ f.OriginalName }</a>
-							{ f.Format } · { humanSize(f.Size) }
+							<span class="meta">{ f.Format } · { humanSize(f.Size) }</span>
 							<a href={ clientDownloadURL(host, f.ID) }>Download with client</a>
 							<small>(lands in your client's directory)</small>
-						</p>
+						</div>
 						if f.Format == "gcode" {
 							// The file's profile (issue 013) — extracted
 							// or hand-corrected (issue 014) — or a plain
@@ -145,92 +142,82 @@ templ ModelDetail(m db.Model, timeline []versionTimeline, viewer *viewerTarget, 
 			</section>
 		}
 	}
-	<h3>Images</h3>
-	if len(images) == 0 {
-		<p>No images attached yet.</p>
-	} else {
-		// The model's photos and reference shots (issue 70): regular
-		// files attached to versions like any other, grouped here.
-		// Each thumbnail links to its download — the endpoint serves
-		// the blob with the image's content type, which is what makes
-		// the <img> render; no server-side resizing (the issue scopes
-		// that out).
-		<ul>
-			for _, img := range images {
-				<li>
+	<section class="card">
+		<h3>Images</h3>
+		if len(images) == 0 {
+			<p class="meta">No images attached yet.</p>
+		} else {
+			// The model's photos and reference shots (issue 70): regular
+			// files attached to versions like any other, grouped here.
+			// Each thumbnail links to its download — the endpoint serves
+			// the blob with the image's content type, which is what makes
+			// the <img> render; no server-side resizing (the issue scopes
+			// that out).
+			<div class="grid">
+				for _, img := range images {
 					<a href={ fileDownloadURL(img.ID) }>
 						<img class="detail-thumb" src={ fileDownloadURL(img.ID) }
 							alt={ img.OriginalName } />
-						{ img.OriginalName }
+						<span class="meta">{ img.OriginalName }</span>
 					</a>
-				</li>
-			}
-		</ul>
-	}
-	<h3>Tags</h3>
-	if len(tags) == 0 {
-		<p>No tags yet.</p>
-	} else {
-		<ul>
+				}
+			</div>
+		}
+	</section>
+	<section class="card">
+		<h3>Tags</h3>
+		if len(tags) == 0 {
+			<p class="meta">No tags yet.</p>
+		} else {
 			for _, t := range tags {
-				<li>
+				<span class="chip">
 					<a href={ modelsTagURL(t.Name) }>{ t.Name }</a>
 					<form method="post" action={ modelTagRemoveURL(m.ID) }>
 						<input type="hidden" name="tag_id" value={ strconv.FormatInt(t.ID, 10) } />
-						<button type="submit">Remove</button>
+						<button class="small" type="submit">Remove</button>
 					</form>
-				</li>
+				</span>
 			}
-		</ul>
-	}
-	if len(availableTags) == 0 {
-		<p>No tags exist yet — create one on the <a href="/tags/">tags page</a>.</p>
-	} else {
-		<form method="post" action={ modelTagAssignURL(m.ID) }>
-			<label>Tag<br />
-				<select name="tag_id">
-					for _, t := range availableTags {
-						<option value={ strconv.FormatInt(t.ID, 10) }>{ t.Name }</option>
-					}
-				</select>
-			</label>
-			<button type="submit">Add tag</button>
-		</form>
-	}
-	<h3>Print requests</h3>
-	if len(requests) == 0 {
-		<p>No open print requests.</p>
-	} else {
-		<table>
-			<thead>
-				<tr>
-					<th>Person</th>
-					<th>Status</th>
-					<th>Requested</th>
-					<th>Notes</th>
-				</tr>
-			</thead>
-			<tbody>
-				for _, e := range requests {
-					<tr>
-						<td><a href={ personEditURL(e.PersonID) }>{ e.PersonName }</a></td>
-						<td>{ e.Status }</td>
-						<td>{ e.RequestedAt.Format("2006-01-02") }</td>
-						<td>
-							if e.Notes != nil {
-								{ *e.Notes }
-							} else {
-								—
+		}
+		if len(availableTags) == 0 {
+			<p class="meta">No tags exist yet — create one on the <a href="/tags/">tags page</a>.</p>
+		} else {
+			<form method="post" action={ modelTagAssignURL(m.ID) }>
+				<div class="form-grid">
+					<label>Tag<br />
+						<select name="tag_id">
+							for _, t := range availableTags {
+								<option value={ strconv.FormatInt(t.ID, 10) }>{ t.Name }</option>
 							}
-						</td>
-					</tr>
-				}
-			</tbody>
-		</table>
-		<p>
-			Manage them on the <a href="/queue/">print queue</a>.
-		</p>
-	}
+						</select>
+					</label>
+				</div>
+				<button type="submit">Add tag</button>
+			</form>
+		}
+	</section>
+	<section class="card">
+		<h3>Print requests</h3>
+		if len(requests) == 0 {
+			<p class="meta">No open print requests.</p>
+		} else {
+			for _, e := range requests {
+				<div class="request-row">
+					<a href={ personEditURL(e.PersonID) }>{ e.PersonName }</a>
+					<span class={ statusBadgeClass(e.Status) }>{ e.Status }</span>
+					<span class="meta">{ e.RequestedAt.Format("2006-01-02") }</span>
+					if e.Notes != nil {
+						<span class="meta">{ *e.Notes }</span>
+					} else {
+						<span class="meta">—</span>
+					}
+				</div>
+			}
+			<p class="meta">
+				Manage them on the <a href="/queue/">print queue</a>.
+			</p>
+		}
+	</section>
 }
 
 // GcodeProfileLine renders one file's G-code profile line (issue 013):
@@ -249,7 +236,8 @@ templ GcodeProfileLine(fileID int64, p *db.GcodeProfile) {
 // plain-HTML fallback: a PRG redirect back to the detail page with
 // ?msg=) and, on top, the HTMX attributes that swap the profile line in
 // place for browsers with JS (GUIDELINES: frontend). The field names
-// match the gcode_profile columns (parseProfileForm reads them).
+// match the gcode_profile columns (parseProfileForm reads them); the
+// fields sit in a form grid (issue 75).
 templ GcodeProfileEditForm(modelID, fileID int64, p *db.GcodeProfile) {
 	{{ fv := newProfileFormValues(p) }}
 	<form method="post" action={ profileEditURL(modelID, fileID) }
@@ -257,49 +245,33 @@ templ GcodeProfileEditForm(modelID, fileID int64, p *db.GcodeProfile) {
 		hx-target={ gcodeProfileLineTarget(fileID) }
 		hx-swap="outerHTML">
 		<h4>Correct the G-code profile</h4>
-		<p>
+		<div class="form-grid">
 			<label>Slicer<br />
 				<input type="text" name="slicer" value={ fv.Slicer } /></label>
-		</p>
-		<p>
 			<label>Slicer version<br />
 				<input type="text" name="slicer_version" value={ fv.SlicerVersion } /></label>
-		</p>
-		<p>
 			<label>Printer<br />
 				<input type="text" name="printer" value={ fv.Printer }
 					placeholder="e.g. MK4S" /></label>
-		</p>
-		<p>
 			<label>Filament<br />
 				<input type="text" name="filament" value={ fv.Filament }
 					placeholder="e.g. PLA" /></label>
-		</p>
-		<p>
 			<label>Nozzle diameter (mm)<br />
 				<input type="number" name="nozzle_diameter_mm" step="any"
 					value={ fv.NozzleDiameter } /></label>
-		</p>
-		<p>
 			<label>Layer height (mm)<br />
 				<input type="number" name="layer_height_mm" step="any"
 					value={ fv.LayerHeight } /></label>
-		</p>
-		<p>
 			<label>Est. print time<br />
 				<input type="text" name="est_print_time" value={ fv.EstPrintTime }
 					placeholder="e.g. 2h15m" /></label>
-		</p>
-		<p>
 			<label>Filament length (mm)<br />
 				<input type="number" name="filament_length_mm"
 					value={ fv.FilamentLength } /></label>
-		</p>
-		<p>
 			<label>Layer count<br />
 				<input type="number" name="layer_count"
 					value={ fv.LayerCount } /></label>
-		</p>
+		</div>
 		<button type="submit">Save profile</button>
 	</form>
 }

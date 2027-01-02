@@ -65,6 +65,12 @@ localhost client's default port that saves the file into the client's
 directory instead of the browser's download folder — useful while
 `keeper client` runs; the normal download link is unaffected.
 
+The interface is card-based rather than table-based: the model list,
+search results, tags, people, and print requests each render as cards
+with their facts on meta lines, and the pages follow the operating
+system's color-scheme preference — light and dark themes with no
+manual toggle (issues 74 and 75).
+
 Notes for local use:
 
 - The database is published on `localhost:5432` (user/password

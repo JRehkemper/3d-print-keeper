@@ -5,13 +5,15 @@ import (
 	"github.com/jrehkemper/3d-print-keeper/internal/search"
 )
 
-// SearchPage is the search page (GET /search, issue 011; ADR 0004):
-// the query form with its tag, format, and person facets — and the
-// G-code profile facets of issue 014 (printer, filament, max print
-// time) — the ranked results, each row with the model's preview
-// thumbnail (issue 68: the newest version that has one, linked to its
-// preview endpoint), and the friendly empty states. The form is a
-// plain GET — no JS needed (GUIDELINES: frontend) — and the current
+// SearchPage is the search page (GET /search, issue 011; ADR 0004;
+// redesigned for issue 75): the query form — its tag, format, and
+// person facets, the G-code profile facets of issue 014 (printer,
+// filament, max print time) — on a card panel with its fields laid out
+// in a grid, and the ranked results as cards: each with the model's
+// preview thumbnail (issue 68: the newest version that has one, linked
+// to its preview endpoint), its name linking to the detail page, the
+// description, and the version/file counts. The form is a plain GET —
+// no JS needed (GUIDELINES: frontend) — and the current
 // q/tag/format/printer/filament/time_max/person come back as the
 // form's values, so re-searching or tweaking one facet keeps the rest.
 // The profile facets are free text (printer and filament names vary
@@ -20,95 +22,96 @@ import (
 // is a dropdown of every person (issue 016).
 templ SearchPage(results []search.Result, previews map[int64]int64, q, tag, format, printer, filament, timeMax, person string, tags []db.Tag, formats []string, people []db.Person) {
 	<h2>Search</h2>
-	<form method="get" action="/search/">
-		<label>Query<br />
-			<input type="search" name="q" value={ q }
-				placeholder="name, description, tags, version notes…" /></label>
-		<label>Tag<br />
-			<select name="tag">
-				<option value="">all</option>
-				for _, t := range tags {
-					if t.Name == tag {
-						<option selected value={ t.Name }>{ t.Name }</option>
-					} else {
-						<option value={ t.Name }>{ t.Name }</option>
-					}
-				}
-			</select></label>
-		<label>Format<br />
-			<select name="format">
-				<option value="">all</option>
-				for _, f := range formats {
-					if f == format {
-						<option selected value={ f }>{ f }</option>
-					} else {
-						<option value={ f }>{ f }</option>
-					}
-				}
-			</select></label>
-		<label>Printer<br />
-			<input type="text" name="printer" value={ printer }
-				placeholder="e.g. MK4S" /></label>
-		<label>Filament<br />
-			<input type="text" name="filament" value={ filament }
-				placeholder="e.g. PLA" /></label>
-		<label>Max. print time<br />
-			<input type="text" name="time_max" value={ timeMax }
-				placeholder="e.g. 2h" /></label>
-		<label>Person<br />
-			<select name="person">
-				<option value="">all</option>
-				for _, p := range people {
-					if p.Name == person {
-						<option selected value={ p.Name }>{ p.Name }</option>
-					} else {
-						<option value={ p.Name }>{ p.Name }</option>
-					}
-				}
-			</select></label>
-		<button type="submit">Search</button>
-	</form>
+	<section class="card">
+		<form method="get" action="/search/">
+			<div class="form-grid">
+				<label>Query<br />
+					<input type="search" name="q" value={ q }
+						placeholder="name, description, tags, version notes…" /></label>
+				<label>Tag<br />
+					<select name="tag">
+						<option value="">all</option>
+						for _, t := range tags {
+							if t.Name == tag {
+								<option selected value={ t.Name }>{ t.Name }</option>
+							} else {
+								<option value={ t.Name }>{ t.Name }</option>
+							}
+						}
+					</select></label>
+				<label>Format<br />
+					<select name="format">
+						<option value="">all</option>
+						for _, f := range formats {
+							if f == format {
+								<option selected value={ f }>{ f }</option>
+							} else {
+								<option value={ f }>{ f }</option>
+							}
+						}
+					</select></label>
+				<label>Printer<br />
+					<input type="text" name="printer" value={ printer }
+						placeholder="e.g. MK4S" /></label>
+				<label>Filament<br />
+					<input type="text" name="filament" value={ filament }
+						placeholder="e.g. PLA" /></label>
+				<label>Max. print time<br />
+					<input type="text" name="time_max" value={ timeMax }
+						placeholder="e.g. 2h" /></label>
+				<label>Person<br />
+					<select name="person">
+						<option value="">all</option>
+						for _, p := range people {
+							if p.Name == person {
+								<option selected value={ p.Name }>{ p.Name }</option>
+							} else {
+								<option value={ p.Name }>{ p.Name }</option>
+							}
+						}
+					</select></label>
+			</div>
+			<button type="submit">Search</button>
+		</form>
+	</section>
 	if len(results) == 0 {
 		if q != "" || tag != "" || format != "" || printer != "" || filament != "" || timeMax != "" || person != "" {
-			<p>Nothing matches your search. Try fewer words, or
+			<p class="empty">Nothing matches your search. Try fewer words, or
 				<a href="/search/">clear the filters</a>.</p>
 		} else {
-			<p>No models yet — <a href="/models/new">upload one</a> or
+			<p class="empty">No models yet — <a href="/models/new">upload one</a> or
 				import one with <code>keeper import</code>.</p>
 		}
 	} else {
-		<table>
-			<thead>
-				<tr><th>Preview</th><th>Name</th><th>Versions</th><th>Files</th></tr>
-			</thead>
-			<tbody>
-				for _, r := range results {
-					<tr>
-						<td>
-							// The thumbnail (issue 68): the newest
-							// version with a preview; models without
-							// one get an empty cell. The image links
-							// to the preview endpoint, so clicking it
-							// opens the full-size render.
-							if vid, ok := previews[r.Model.ID]; ok {
-								<a href={ versionPreviewURL(vid) }>
-									<img class="search-thumb"
-										src={ versionPreviewURL(vid) }
-										alt={ "Preview of " + r.Model.Name } />
-								</a>
-							}
-						</td>
-						<td>
+		<div class="grid">
+			for _, r := range results {
+				<article class="card result-card">
+					if vid, ok := previews[r.Model.ID]; ok {
+						// The thumbnail (issue 68): the newest
+						// version with a preview; models without
+						// one get no thumbnail. The image links
+						// to the preview endpoint, so clicking it
+						// opens the full-size render.
+						<a href={ versionPreviewURL(vid) }>
+							<img class="search-thumb"
+								src={ versionPreviewURL(vid) }
+								alt={ "Preview of " + r.Model.Name } />
+						</a>
+					}
+					<div>
+						<h3>
 							<a href={ modelURL(r.Model.ID) }>{ r.Model.Name }</a>
-							if r.Model.Description != nil {
-								<br /><small>{ *r.Model.Description }</small>
-							}
-						</td>
-						<td>{ r.Model.VersionCount }</td>
-						<td>{ r.Model.FileCount }</td>
-					</tr>
-				}
-			</tbody>
-		</table>
+						</h3>
+						if r.Model.Description != nil {
+							<p class="meta">{ *r.Model.Description }</p>
+						}
+						<p class="meta">
+							{ countLabel(r.Model.VersionCount, "version") } ·
+							{ countLabel(r.Model.FileCount, "file") }
+						</p>
+					</div>
+				</article>
+			}
+		</div>
 	}
 }

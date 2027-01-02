@@ -37,6 +37,26 @@ func TestNormalizeQueueStatus(t *testing.T) {
 	}
 }
 
+// TestStatusBadgeClass covers the badge classes the pages render
+// statuses with (issue 75): the open statuses take the neutral accent
+// badge, printed the success tint, cancelled the alert tint.
+func TestStatusBadgeClass(t *testing.T) {
+	tests := []struct {
+		status queue.Status
+		want   string
+	}{
+		{queue.StatusRequested, "badge"},
+		{queue.StatusScheduled, "badge"},
+		{queue.StatusPrinted, "badge badge-printed"},
+		{queue.StatusCancelled, "badge badge-cancelled"},
+	}
+	for _, tt := range tests {
+		if got := statusBadgeClass(tt.status); got != tt.want {
+			t.Errorf("statusBadgeClass(%q) = %q, want %q", tt.status, got, tt.want)
+		}
+	}
+}
+
 // TestQueueStatuses covers the status-filter mapping (issue 016): "all"
 // is every status, a single status name is that status, and the default
 // (empty or "open") is the open requests — requested and scheduled.

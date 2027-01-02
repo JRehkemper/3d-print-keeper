@@ -2,95 +2,92 @@ package web
 
 import "github.com/jrehkemper/3d-print-keeper/internal/db"
 
-// PeopleList is the people page (GET /people, issue 010): the list of
-// people — name (linking to the edit form), email, notes, creation date —
-// plus the create form, and the message carried by a redirect (?msg=).
-// Plain forms, no JS (the pages work without JavaScript).
+// PeopleList is the people page (GET /people, issue 010; redesigned for
+// issue 75): the list of people — one card per person with the name
+// linking to its edit form, email, notes, and creation date on a meta
+// line, and the delete form in a toolbar row — plus the create form on
+// a card panel with its fields in a grid, and the message carried by a
+// redirect (?msg=). Plain forms, no JS (the pages work without
+// JavaScript).
 templ PeopleList(people []db.Person, msg string) {
 	<h2>People</h2>
 	if msg != "" {
 		<p class="message">{ msg }</p>
 	}
 	if len(people) == 0 {
-		<p>No people yet — create one below.</p>
+		<p class="empty">No people yet — create one below.</p>
 	} else {
-		<table>
-			<thead>
-				<tr><th>Name</th><th>Email</th><th>Notes</th><th>Created</th><th></th></tr>
-			</thead>
-			<tbody>
-				for _, p := range people {
-					<tr>
-						<td><a href={ personEditURL(p.ID) }>{ p.Name }</a></td>
-						<td>
-							if p.Email != nil {
-								{ *p.Email }
-							} else {
-								—
-							}
-						</td>
-						<td>
-							if p.Notes != nil {
-								{ *p.Notes }
-							} else {
-								—
-							}
-						</td>
-						<td>{ p.CreatedAt.Format("2006-01-02") }</td>
-						<td>
-							<form method="post" action={ personDeleteURL(p.ID) }>
-								<button type="submit">Delete</button>
-							</form>
-						</td>
-					</tr>
-				}
-			</tbody>
-		</table>
+		<div class="grid">
+			for _, p := range people {
+				<article class="card">
+					<h3>
+						<a href={ personEditURL(p.ID) }>{ p.Name }</a>
+					</h3>
+					<p class="meta">
+						if p.Email != nil {
+							{ *p.Email } ·
+						} else {
+							— ·
+						}
+						if p.Notes != nil {
+							{ *p.Notes } ·
+						} else {
+							— ·
+						}
+						Created { p.CreatedAt.Format("2006-01-02") }
+					</p>
+					<div class="toolbar">
+						<form method="post" action={ personDeleteURL(p.ID) }>
+							<button class="small" type="submit">Delete</button>
+						</form>
+					</div>
+				</article>
+			}
+		</div>
 	}
-	<h3>New person</h3>
-	<form method="post" action="/people/new">
-		<p>
-			<label>Name<br /><input type="text" name="name" required /></label>
-		</p>
-		<p>
-			<label>Email<br /><input type="email" name="email" /></label>
-		</p>
-		<p>
-			<label>Notes<br /><textarea name="notes" rows="3"></textarea></label>
-		</p>
-		<button type="submit">Create</button>
-	</form>
+	<section class="card">
+		<h3>New person</h3>
+		<form method="post" action="/people/new">
+			<div class="form-grid">
+				<label>Name<br /><input type="text" name="name" required /></label>
+				<label>Email<br /><input type="email" name="email" /></label>
+				<label>Notes<br /><textarea name="notes" rows="3"></textarea></label>
+			</div>
+			<button type="submit">Create</button>
+		</form>
+	</section>
 }
 
-// PersonEditForm is the edit page (GET /people/{id}/edit, issue 010): the
-// create form's shape pre-filled with the person's current values, posting
-// back to /people/{id}/edit. The result arrives as a redirect message on
-// the list page.
+// PersonEditForm is the edit page (GET /people/{id}/edit, issue 010;
+// redesigned for issue 75): the create form's shape pre-filled with
+// the person's current values — on a card panel with the fields in a
+// grid — posting back to /people/{id}/edit. The result arrives as a
+// redirect message on the list page.
 templ PersonEditForm(p db.Person) {
 	<h2>Edit { p.Name }</h2>
-	<form method="post" action={ personEditURL(p.ID) }>
-		<p>
-			<label>Name<br /><input type="text" name="name" value={ p.Name } required /></label>
-		</p>
-		<p>
-			<label>Email<br />
-				if p.Email != nil {
-					<input type="email" name="email" value={ *p.Email } />
-				} else {
-					<input type="email" name="email" />
-				}
-			</label>
-		</p>
-		<p>
-			<label>Notes<br />
-				if p.Notes != nil {
-					<textarea name="notes" rows="3">{ *p.Notes }</textarea>
-				} else {
-					<textarea name="notes" rows="3"></textarea>
-				}
-			</label>
-		</p>
-		<button type="submit">Save</button>
-	</form>
-	<p><a href="/people/">Back to people</a></p>
+	<section class="card">
+		<form method="post" action={ personEditURL(p.ID) }>
+			<div class="form-grid">
+				<label>Name<br /><input type="text" name="name" value={ p.Name } required /></label>
+				<label>Email<br />
+					if p.Email != nil {
+						<input type="email" name="email" value={ *p.Email } />
+					} else {
+						<input type="email" name="email" />
+					}
+				</label>
+				<label>Notes<br />
+					if p.Notes != nil {
+						<textarea name="notes" rows="3">{ *p.Notes }</textarea>
+					} else {
+						<textarea name="notes" rows="3"></textarea>
+					}
+				</label>
+			</div>
+			<button type="submit">Save</button>
+		</form>
+	</section>
+	<p class="toolbar">
+		<a class="btn btn-ghost" href="/people/">Back to people</a>
+	</p>
 }

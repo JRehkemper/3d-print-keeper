@@ -336,3 +336,19 @@ func queueRowID(id int64) string {
 func queueRowTarget(id int64) string {
 	return "#" + queueRowID(id)
 }
+
+// statusBadgeClass maps a request's status to the badge class the pages
+// render it with (issue 75): the open statuses — requested, scheduled —
+// take the neutral accent badge, printed the success tint, and
+// cancelled the alert tint. The queue rows and the model detail page's
+// print-request section share it.
+func statusBadgeClass(s queue.Status) string {
+	switch s {
+	case queue.StatusPrinted:
+		return "badge badge-printed"
+	case queue.StatusCancelled:
+		return "badge badge-cancelled"
+	default:
+		return "badge"
+	}
+}

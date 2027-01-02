@@ -122,18 +122,18 @@ func TestQueueListPage(t *testing.T) {
 		}
 		body := rec.Body.String()
 		for _, want := range []string{
-			">Benchy</a>",        // r1's model link
-			">Ada</a>",           // r1's person link
-			">Grace</a>",         // r2's person link
-			"<td>requested</td>", // r1's (and r2's) status cell
-			"needs printing",     // r1's notes
+			">Benchy</a>",                          // r1's model link
+			">Ada</a>",                             // r1's person link
+			">Grace</a>",                           // r2's person link
+			`<span class="badge">requested</span>`, // r1's (and r2's) status badge
+			"needs printing",                       // r1's notes
 		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("default view lacks %q", want)
 			}
 		}
 		// Terminal requests stay out of the default view.
-		for _, unwanted := range []string{"<td>printed</td>", "<td>cancelled</td>"} {
+		for _, unwanted := range []string{"badge badge-printed", "badge badge-cancelled"} {
 			if strings.Contains(body, unwanted) {
 				t.Errorf("default view shows a terminal status: %s", body)
 			}
@@ -178,31 +178,46 @@ func TestQueueListPage(t *testing.T) {
 			contains []string
 			lacks    []string
 		}{
-			// The status checks name the exact table cell: the
+			// The status checks name the exact badge markup: the
 			// filter's select echoes every status word, so a bare
-			// ">requested<" would match the option markup too.
+			// status word would match the option markup too.
 			{
 				name:     "printed shows only the printed request",
 				path:     "/queue/?status=printed",
-				contains: []string{"<td>printed</td>"},
-				lacks:    []string{"<td>requested</td>", "<td>scheduled</td>", "<td>cancelled</td>"},
+				contains: []string{`<span class="badge badge-printed">printed</span>`},
+				lacks: []string{
+					`<span class="badge">requested</span>`,
+					`<span class="badge">scheduled</span>`,
+					`<span class="badge badge-cancelled">cancelled</span>`,
+				},
 			},
 			{
 				name:     "cancelled shows only the cancelled request",
 				path:     "/queue/?status=cancelled",
-				contains: []string{"<td>cancelled</td>"},
-				lacks:    []string{"<td>requested</td>", "<td>scheduled</td>", "<td>printed</td>"},
+				contains: []string{`<span class="badge badge-cancelled">cancelled</span>`},
+				lacks: []string{
+					`<span class="badge">requested</span>`,
+					`<span class="badge">scheduled</span>`,
+					`<span class="badge badge-printed">printed</span>`,
+				},
 			},
 			{
-				name:     "all shows every request",
-				path:     "/queue/?status=all",
-				contains: []string{"<td>requested</td>", "<td>printed</td>", "<td>cancelled</td>"},
+				name: "all shows every request",
+				path: "/queue/?status=all",
+				contains: []string{
+					`<span class="badge">requested</span>`,
+					`<span class="badge badge-printed">printed</span>`,
+					`<span class="badge badge-cancelled">cancelled</span>`,
+				},
 			},
 			{
 				name:     "an unknown filter falls back to the default view",
 				path:     "/queue/?status=bogus",
-				contains: []string{"<td>requested</td>"},
-				lacks:    []string{"<td>printed</td>", "<td>cancelled</td>"},
+				contains: []string{`<span class="badge">requested</span>`},
+				lacks: []string{
+					`<span class="badge badge-printed">printed</span>`,
+					`<span class="badge badge-cancelled">cancelled</span>`,
+				},
 			},
 		}
 		for _, tt := range tests {
@@ -468,25 +483,29 @@ func TestQueueStatusButtons(t *testing.T) {
 	rec := get(t, h, "/queue/?status=all")
 	body := rec.Body.String()
 
-	// The requested row offers Schedule and Cancel.
+	// The requested row offers the Schedule and Cancel buttons — and
+	// no Mark printed. The checks name the button markup (">label<"),
+	// not the bare word: the row's meta line carries the words
+	// "Requested", "Scheduled", and so on as date labels.
 	requestedRow := rowHTML(t, body, requested.ID)
-	for _, want := range []string{"Schedule", "Cancel"} {
+	for _, want := range []string{">Schedule<", ">Cancel<"} {
 		if !strings.Contains(requestedRow, want) {
 			t.Errorf("requested row lacks %q: %s", want, requestedRow)
 		}
 	}
-	if strings.Contains(requestedRow, "Mark printed") {
+	if strings.Contains(requestedRow, ">Mark printed<") {
 		t.Errorf("requested row offers Mark printed: %s", requestedRow)
 	}
 
-	// The scheduled row offers Mark printed and Cancel.
+	// The scheduled row offers Mark printed and Cancel — and no
+	// Schedule.
 	scheduledRow := rowHTML(t, body, scheduled.ID)
-	for _, want := range []string{"Mark printed", "Cancel"} {
+	for _, want := range []string{">Mark printed<", ">Cancel<"} {
 		if !strings.Contains(scheduledRow, want) {
 			t.Errorf("scheduled row lacks %q: %s", want, scheduledRow)
 		}
 	}
-	if strings.Contains(scheduledRow, "Schedule") {
+	if strings.Contains(scheduledRow, ">Schedule<") {
 		t.Errorf("scheduled row offers Schedule: %s", scheduledRow)
 	}
 
@@ -514,8 +533,8 @@ func TestQueueStatusButtons(t *testing.T) {
 	}
 }
 
-// rowHTML extracts the <tr> of the row with the given request id from a
-// rendered queue page, failing the test when the row is absent.
+// rowHTML extracts the card of the request row with the given id from
+// a rendered queue page, failing the test when the row is absent.
 func rowHTML(t *testing.T, body string, id int64) string {
 	t.Helper()
 	target := fmt.Sprintf(`id="request-%d"`, id)
@@ -523,11 +542,11 @@ func rowHTML(t *testing.T, body string, id int64) string {
 	if start < 0 {
 		t.Fatalf("row %d absent from the page", id)
 	}
-	end := strings.Index(body[start:], "</tr>")
+	end := strings.Index(body[start:], "</article>")
 	if end < 0 {
-		t.Fatalf("row %d has no closing </tr>", id)
+		t.Fatalf("row %d has no closing </article>", id)
 	}
-	return body[start : start+end+len("</tr>")]
+	return body[start : start+end+len("</article>")]
 }
 
 // TestQueueStatusTransition covers the status button's POST end to end
@@ -589,7 +608,7 @@ func TestQueueStatusTransition(t *testing.T) {
 		if strings.Contains(body, "<!DOCTYPE") || strings.Contains(body, "<nav") {
 			t.Errorf("fragment carries page chrome: %s", body)
 		}
-		if !strings.Contains(body, "<td>scheduled</td>") {
+		if !strings.Contains(body, `<span class="badge">scheduled</span>`) {
 			t.Errorf("fragment lacks the new status: %s", body)
 		}
 	})

@@ -95,7 +95,7 @@ func TestTagsPage(t *testing.T) {
 			}
 		}
 		// Usage count starts at zero.
-		if !strings.Contains(body, "<td>0</td>") {
+		if !strings.Contains(body, "0 models") {
 			t.Errorf("usage count missing: %s", body)
 		}
 	})
@@ -140,7 +140,7 @@ func TestTagsPage(t *testing.T) {
 			t.Fatalf("AssignTag: %v", err)
 		}
 		rec := get(t, h, "/tags/")
-		if !strings.Contains(rec.Body.String(), "<td>1</td>") {
+		if !strings.Contains(rec.Body.String(), "1 model") {
 			t.Errorf("usage count after assignment missing: %s", rec.Body.String())
 		}
 	})
