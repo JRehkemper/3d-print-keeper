@@ -71,6 +71,23 @@ body {
   background: var(--bg);
 }
 
+/* Links: the accent color in the surrounding text's own font — no
+ * underline, no hover decoration; hovering brightens the color
+ * instead. Buttons, nav pills, and the header logo style their own
+ * links and override this. */
+a {
+  color: var(--accent);
+  font: inherit;
+  text-decoration: none;
+}
+
+a:hover,
+a:focus-visible {
+  color: var(--accent-strong);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* The top bar: sticky, surface-colored, logo left, nav pills right. */
 header {
   position: sticky;
@@ -257,17 +274,6 @@ button.small {
   color: var(--muted);
 }
 
-.toolbar a,
-.toolbar strong a {
-  color: var(--accent);
-  text-decoration: none;
-}
-
-.toolbar a:hover,
-.toolbar strong a:hover {
-  text-decoration: underline;
-}
-
 .toolbar strong {
   color: var(--fg);
 }
@@ -435,19 +441,8 @@ form.inline select {
   border-bottom: none;
 }
 
-.file-row a,
-.request-row a {
-  color: var(--accent);
-  text-decoration: none;
-}
-
-.file-row a:hover,
-.request-row a:hover {
-  text-decoration: underline;
-}
-
 /* Tag chips on the detail page: pill links with a quiet remove form
- * beside them. */
+ * beside them. The link itself takes the base link styling. */
 .chip {
   display: inline-flex;
   align-items: center;
@@ -456,16 +451,6 @@ form.inline select {
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--surface);
-}
-
-.chip a {
-  color: var(--accent);
-  text-decoration: none;
-  font-weight: 500;
-}
-
-.chip a:hover {
-  text-decoration: underline;
 }
 
 code {
