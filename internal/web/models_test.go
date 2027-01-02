@@ -171,6 +171,27 @@ func TestDisplaySite(t *testing.T) {
 	}
 }
 
+// TestCountLabel covers the list cards' count phrases (issue 75): the
+// singular at exactly 1, the plural otherwise — including 0, which
+// takes the plural like any other count.
+func TestCountLabel(t *testing.T) {
+	tests := []struct {
+		n    int
+		noun string
+		want string
+	}{
+		{0, "file", "0 files"},
+		{1, "version", "1 version"},
+		{2, "version", "2 versions"},
+		{25, "file", "25 files"},
+	}
+	for _, tt := range tests {
+		if got := countLabel(tt.n, tt.noun); got != tt.want {
+			t.Errorf("countLabel(%d, %q) = %q, want %q", tt.n, tt.noun, got, tt.want)
+		}
+	}
+}
+
 // TestPageURLs checks the URL builders the templates use (issue 007):
 // the detail URL, the source-form URL (issue 017), and the list URL,
 // which carries the tag filter (issue 009) so pagination and the sort

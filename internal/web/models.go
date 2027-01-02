@@ -316,6 +316,16 @@ func humanSize(n int64) string {
 	return fmt.Sprintf("%.1f %s", value, units[i])
 }
 
+// countLabel formats "N noun" with the noun pluralized for display
+// ("1 version", "3 versions", "0 files") — the list cards' meta lines
+// read like phrases rather than bare counts under column headers.
+func countLabel(n int, noun string) string {
+	if n == 1 {
+		return strconv.Itoa(n) + " " + noun
+	}
+	return strconv.Itoa(n) + " " + noun + "s"
+}
+
 // gcodeProfileText renders one file's G-code profile as a single labeled
 // line for the detail page (issue 013): "Slicer: PrusaSlicer 2.8.1 ·
 // Printer: MK4S · Material: PLA · …". Fields the slicer did not expose —

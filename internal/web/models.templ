@@ -2,17 +2,18 @@ package web
 
 import "github.com/jrehkemper/3d-print-keeper/internal/db"
 
-// ModelsList is the model list page (GET /models, issue 007): one row per
-// model — name (linking to its detail page), version and file counts, and
-// a source badge when the model has one — plus a link to the new-model
-// upload form (issue 008), pagination, and sort links. The ?tag= filter
-// (issue 009) narrows the list; the filter indicator and every
-// pagination/sort link carry it. Sort links reset to page 1 (see
-// modelsPageURL); the active sort is marked. Server-rendered HTML, no JS
-// needed (GUIDELINES: frontend).
+// ModelsList is the model list page (GET /models, issue 007; redesigned
+// for issue 75): a responsive card grid — one card per model with its
+// name linking to the detail page and a meta line of version/file
+// counts plus the source badge when the model has one — under toolbar
+// rows for the sort links, the tag filter, and the pagination. The
+// ?tag= filter (issue 009) narrows the grid; the filter badge and
+// every pagination/sort link carry it. Sort links reset to page 1 (see
+// modelsPageURL); the active sort is marked. Server-rendered HTML, no
+// JS needed (GUIDELINES: frontend).
 templ ModelsList(models []db.Model, page, pages int, sort string, tag string) {
 	<h2>Models</h2>
-	<p>
+	<p class="toolbar">
 		Sort by
 		if sort == sortName {
 			<strong><a href={ modelsPageURL(1, sortName, tag) }>name</a></strong>
@@ -27,51 +28,50 @@ templ ModelsList(models []db.Model, page, pages int, sort string, tag string) {
 		}
 	</p>
 	if tag != "" {
-		<p>
-			Filtered by tag <a href={ modelsTagURL(tag) }>{ tag }</a> ·
-			<a href="/models/">clear filter</a>
+		<p class="toolbar">
+			Filtered by tag
+			<a class="badge" href={ modelsTagURL(tag) }>{ tag }</a>
+			<a class="btn btn-ghost" href="/models/">clear filter</a>
 		</p>
 	}
 	if len(models) == 0 {
 		if tag != "" {
-			<p>No models carry the tag { tag }.</p>
+			<p class="empty">No models carry the tag { tag }.</p>
 		} else {
-			<p>No models yet — <a href="/models/new">upload one</a> or import one with <code>keeper import</code>.</p>
+			<p class="empty">No models yet — <a href="/models/new">upload one</a> or import one with <code>keeper import</code>.</p>
 		}
 	} else {
-		<p><a href="/models/new">New model</a></p>
-		<table>
-			<thead>
-				<tr><th>Name</th><th>Versions</th><th>Files</th><th>Source</th></tr>
-			</thead>
-			<tbody>
-				for _, m := range models {
-					<tr>
-						<td><a href={ modelURL(m.ID) }>{ m.Name }</a></td>
-						<td>{ m.VersionCount }</td>
-						<td>{ m.FileCount }</td>
-						<td>
-							if m.SourceSite != nil {
-								{ displaySite(*m.SourceSite) }
-								if m.SourceURL != nil {
-									<a href={ *m.SourceURL }>↗</a>
-								}
-							} else {
-								—
-							}
-						</td>
-					</tr>
-				}
-			</tbody>
-		</table>
-		<p>
-			Page { page } of { pages }
-			if page > 1 {
-				<a href={ modelsPageURL(page-1, sort, tag) }>Previous</a>
-			}
-			if page < pages {
-				<a href={ modelsPageURL(page+1, sort, tag) }>Next</a>
-			}
+		<p class="toolbar">
+			<a class="btn" href="/models/new">New model</a>
 		</p>
+		<div class="grid">
+			for _, m := range models {
+				<article class="card">
+					<h3>
+						<a href={ modelURL(m.ID) }>{ m.Name }</a>
+					</h3>
+					<p class="meta">
+						{ countLabel(m.VersionCount, "version") } ·
+						{ countLabel(m.FileCount, "file") }
+						if m.SourceSite != nil {
+							·
+							<span class="badge">{ displaySite(*m.SourceSite) }</span>
+							if m.SourceURL != nil {
+								<a href={ *m.SourceURL }>↗</a>
+							}
+						}
+					</p>
+				</article>
+			}
+		</div>
 	}
+	<p class="toolbar">
+		Page { page } of { pages }
+		if page > 1 {
+			<a class="btn btn-ghost" href={ modelsPageURL(page-1, sort, tag) }>Previous</a>
+		}
+		if page < pages {
+			<a class="btn btn-ghost" href={ modelsPageURL(page+1, sort, tag) }>Next</a>
+		}
+	</p>
 }
