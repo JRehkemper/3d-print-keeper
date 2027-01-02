@@ -2,49 +2,48 @@ package web
 
 import "github.com/jrehkemper/3d-print-keeper/internal/db"
 
-// TagsList is the tags page (GET /tags/, issue 009): the list of tags —
-// name (linking to the model list filtered by it), description, usage
-// count, creation date — plus the create form, and the message carried
-// by a redirect (?msg=). Plain forms, no JS (the pages work without
-// JavaScript).
+// TagsList is the tags page (GET /tags/, issue 009; redesigned for
+// issue 75): the tag list — one card per tag with its name linking to
+// the model list filtered by it, the description, the usage count
+// ("N models"), and the creation date on a meta line — plus the
+// create form on a card panel with its fields in a grid, and the
+// message carried by a redirect (?msg=). Plain forms, no JS (the
+// pages work without JavaScript).
 templ TagsList(tags []db.Tag, msg string) {
 	<h2>Tags</h2>
 	if msg != "" {
 		<p class="message">{ msg }</p>
 	}
 	if len(tags) == 0 {
-		<p>No tags yet — create one below.</p>
+		<p class="empty">No tags yet — create one below.</p>
 	} else {
-		<table>
-			<thead>
-				<tr><th>Tag</th><th>Description</th><th>Models</th><th>Created</th></tr>
-			</thead>
-			<tbody>
-				for _, t := range tags {
-					<tr>
-						<td><a href={ modelsTagURL(t.Name) }>{ t.Name }</a></td>
-						<td>
-							if t.Description != nil {
-								{ *t.Description }
-							} else {
-								—
-							}
-						</td>
-						<td>{ t.UsageCount }</td>
-						<td>{ t.CreatedAt.Format("2006-01-02") }</td>
-					</tr>
-				}
-			</tbody>
-		</table>
+		<div class="grid">
+			for _, t := range tags {
+				<article class="card">
+					<h3>
+						<a href={ modelsTagURL(t.Name) }>{ t.Name }</a>
+					</h3>
+					<p class="meta">
+						if t.Description != nil {
+							{ *t.Description } ·
+						} else {
+							— ·
+						}
+						{ countLabel(t.UsageCount, "model") } ·
+						Created { t.CreatedAt.Format("2006-01-02") }
+					</p>
+				</article>
+			}
+		</div>
 	}
-	<h3>New tag</h3>
-	<form method="post" action="/tags/new">
-		<p>
-			<label>Name<br /><input type="text" name="name" required /></label>
-		</p>
-		<p>
-			<label>Description<br /><textarea name="description" rows="3"></textarea></label>
-		</p>
-		<button type="submit">Create tag</button>
-	</form>
+	<section class="card">
+		<h3>New tag</h3>
+		<form method="post" action="/tags/new">
+			<div class="form-grid">
+				<label>Name<br /><input type="text" name="name" required /></label>
+				<label>Description<br /><textarea name="description" rows="3"></textarea></label>
+			</div>
+			<button type="submit">Create tag</button>
+		</form>
+	</section>
 }
