@@ -156,6 +156,17 @@ h4 {
   margin-bottom: 1rem;
 }
 
+/* The home page's hero card: a roomier card with a larger heading
+ * than the regular cards. */
+.hero {
+  padding: 1.5rem 1.75rem;
+}
+
+.hero h2 {
+  font-size: 1.6rem;
+  margin-bottom: 0.75rem;
+}
+
 /* The responsive card grid: model list, search results, images. */
 .grid {
   display: grid;
