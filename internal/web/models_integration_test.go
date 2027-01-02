@@ -271,12 +271,12 @@ func TestModelDetailPage(t *testing.T) {
 		rec := get(t, h, fmt.Sprintf("/models/%d", id))
 		body := rec.Body.String()
 		for _, want := range []string{
-			"Print requests",                               // the section header
-			">Ada</a>",                                    // the requester, linked
-			`<span class="badge">requested</span>`,        // the open request's status
-			`<span class="badge">scheduled</span>`,        // the scheduled request's status
-			"print this one",                              // the open request's notes
-			`href="/queue/"`,                              // the pointer to the queue page
+			"Print requests",                       // the section header
+			">Ada</a>",                             // the requester, linked
+			`<span class="badge">requested</span>`, // the open request's status
+			`<span class="badge">scheduled</span>`, // the scheduled request's status
+			"print this one",                       // the open request's notes
+			`href="/queue/"`,                       // the pointer to the queue page
 		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("detail page lacks %q: %s", want, body)
